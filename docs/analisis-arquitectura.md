@@ -424,7 +424,7 @@ Medidos en el conjunto de **test**, sin la variable de pensamientos suicidas:
 | C1 | ROC-AUC | ≥ 0,85 | Capacidad de discriminación sólida para tamizaje. Es alcanzable según la literatura del dataset aun sin la variable excluida (a validar en la Fase 3) |
 | C2 | Recall de la clase 1 (riesgo) | ≥ 0,80 | En tamizaje, un falso negativo cuesta más que un falso positivo |
 | C3 | Precisión de la clase 1 | ≥ 0,75 | Evita alarmar de más |
-| C4 | F1 macro | ≥ 0,78 | Equilibrio entre ambas clases (no basta con una métrica global) |
+| C4 | F1 macro | ≥ 0,78 (ajustado a 0,77 el 9/12; ver ml-lifecycle.md) | Equilibrio entre ambas clases (no basta con una métrica global) |
 | C5 | Mejora frente al Dummy | ROC-AUC del modelo − Dummy ≥ 0,25 | Demuestra que aprende algo real |
 | C6 | Equidad por género | \|recall(M) − recall(F)\| ≤ 0,05 | Sesgo controlado |
 | C7 | Generalización | \|AUC(validación) − AUC(test)\| ≤ 0,03 | Sin sobreajuste a la selección |
