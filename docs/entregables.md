@@ -10,19 +10,19 @@
 | 6 | Video demostrativo (5 min) | ⬜ **Tú:** grabarlo y subirlo | Guion: [guion-video.md](guion-video.md) |
 | 7 | Documento de CRISP-ML(Q) y del desarrollo del servicio y el cliente | ✅ Listo en Word (se entrega aparte, no está en el repositorio) | `Documento-final-TALLERSISIA.docx` |
 | 8 | URL del repositorio GitHub **público** | ⬜ **Tú:** verificar que sea público | https://github.com/shariloza/proyectoSIS |
-| 9 | Evidencia de IA de revisión de PR (plus) | ⬜ **Tú:** capturas de Copilot en cada PR | Pestaña *Pull requests* de GitHub |
-| — | Cronograma CRISP-ML(Q) (plan 16–23/11 y avance real hasta el 9/12) | ✅ En el repo · ⬜ **Tú:** copiar la sección 11.1 al Word | [analisis-arquitectura.md](analisis-arquitectura.md#111-avance-real-fechas-efectivas-hasta-el-9-de-diciembre-de-2026) |
+| 9 | Evidencia de IA de revisión de PR (plus) | ⬜ **Tú:** capturas de los comentarios de Qodo en cada PR | Pestaña *Pull requests* de GitHub |
+| — | Cronograma CRISP-ML(Q) (plan 16–23/11 y avance real hasta el 9/12) | ✅ Listo | [analisis-arquitectura.md](analisis-arquitectura.md#111-avance-real-fechas-efectivas-hasta-el-9-de-diciembre-de-2026) y documento final en Word |
 | — | Modelo entrenado con métricas aceptables | ✅ v1: ROC-AUC 0,870, C1–C8 cumplidos | [model-card.md](model-card.md) |
 
 ## Pasos pendientes (en orden)
 
 1. Subir las ramas y abrir los PR hacia `dev`, uno por fase, en este orden: `feature/modelo-ml` →
    `feature/api` → `feature/frontend` → `feature/pruebas-e2e` → `feature/documentacion`.
-2. En **cada** PR: pedir la revisión de **Copilot**, esperar el CI en verde, **tomar captura** de
-   los comentarios de Copilot y del CI, y hacer merge.
+2. En **cada** PR: esperar la revisión de **Qodo** (o escribir `/review` en un comentario), esperar el CI en verde, **tomar captura** de
+   los comentarios de Qodo y del CI, y hacer merge.
 3. PR final `dev` → `main`.
 4. Settings → General → *Change visibility* → **Public**.
 5. Grabar el video siguiendo el guion.
 6. Revisar el documento final en Word (`Documento-final-TALLERSISIA.docx`). Si piden PDF:
    Archivo → Guardar como → PDF. Las imágenes originales están en `docs/figuras` y `docs/capturas`.
-7. Entregar: URL del repo, video, documento final y capturas de Copilot.
+7. Entregar: URL del repo, video, documento final y capturas de Qodo.

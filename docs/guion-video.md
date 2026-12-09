@@ -17,7 +17,7 @@
 | **2:30 – 3:00** | Swagger (`/docs`) | "La API REST está documentada con Swagger. Por ejemplo, si envío una edad de 12, responde 422 con un error claro." Ejecutar `POST /predictions` con edad 12. |
 | **3:00 – 3:20** | Login → Historial | "Las funciones de administración requieren login. El historial muestra los datos enviados, el resultado y la versión del modelo. Está restringido porque son datos de salud mental." |
 | **3:20 – 4:20** | Datasets → Re-entrenamiento | Subir el CSV ("se valida antes de aceptarlo"), luego Re-entrenar y mostrar el estado *En cola → Entrenando → Terminado*. "El entrenamiento corre en un worker en segundo plano. El candidato **no se activa solo**: aquí lo comparamos con el modelo activo." Activarlo y luego pulsar **Volver a la versión anterior** (rollback). |
-| **4:20 – 4:45** | Terminal: `docker compose ps` · GitHub: PR con la revisión de Copilot y el CI en verde | "Todo corre en Docker Compose: base de datos, API, worker y web. Trabajamos con ramas y Pull Requests revisados por IA, con un pipeline que ejecuta casi 120 pruebas automáticas, incluidas las end-to-end." |
+| **4:20 – 4:45** | Terminal: `docker compose ps` · GitHub: PR con la revisión de Qodo y el CI en verde | "Todo corre en Docker Compose: base de datos, API, worker y web. Trabajamos con ramas y Pull Requests revisados por IA, con un pipeline que ejecuta casi 120 pruebas automáticas, incluidas las end-to-end." |
 | **4:45 – 5:00** | Página de evaluación | "En resumen: un modelo entrenado con CRISP-ML(Q), un servicio REST con re-entrenamiento controlado y una interfaz web, construidos con criterios de calidad y de ética. Gracias." |
 
 **Consejo:** el re-entrenamiento tarda 1–2 minutos. Lánzalo, sigue hablando y corta en la edición
