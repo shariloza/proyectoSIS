@@ -123,6 +123,9 @@ class PredictionHistoryItem(BaseModel):
     prediction: int = Field(description="Resultado de la IA")
     actual_class: int | None = Field(description="Resultado real ingresado por una persona")
     actual_recorded_at: datetime | None
+    actual_confirmed: bool = Field(
+        description="True si lo registró o confirmó un administrador; solo esos entrenan"
+    )
     probability: float
     risk_band: RiskBand
     model_version: str
@@ -137,6 +140,7 @@ class PredictionHistoryItem(BaseModel):
             prediction=record.predicted_class,
             actual_class=record.actual_class,
             actual_recorded_at=record.actual_recorded_at,
+            actual_confirmed=record.actual_recorded_by is not None,
             probability=float(record.probability),
             risk_band=RiskBand(record.risk_band),
             model_version=version,
@@ -210,10 +214,10 @@ def history(
     summary="Registrar el resultado real de una predicción",
     description=(
         "Guarda el resultado real (0/1) junto al resultado de la IA. Quien hizo la predicción "
-        "puede registrarlo **una vez** sin cuenta; un administrador puede registrarlo o "
-        "corregirlo siempre. Las predicciones con resultado real se suman a los datos de "
-        "entrenamiento. Sin cuenta, comparte el límite de 30 solicitudes/min por IP de las "
-        "predicciones. La respuesta no incluye los datos del perfil."
+        "puede registrarlo **una vez** sin cuenta (límite de 30 solicitudes/min por IP); un "
+        "administrador puede registrarlo, confirmarlo o corregirlo siempre. Solo los "
+        "resultados registrados o confirmados por un administrador entran al entrenamiento. "
+        "La respuesta no incluye los datos del perfil."
     ),
     response_model=ActualResultOut,
     responses=documented_errors(401, 403, 404, 409, 422, 429),

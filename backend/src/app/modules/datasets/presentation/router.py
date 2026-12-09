@@ -53,7 +53,12 @@ class DatasetUploadOut(BaseModel):
 
 class TrainingDataSummaryOut(BaseModel):
     uploaded_rows: int = Field(description="Filas cargadas desde CSV")
-    labeled_predictions: int = Field(description="Predicciones con resultado real")
+    labeled_predictions: int = Field(
+        description="Predicciones con resultado real confirmado por un administrador (entrenan)"
+    )
+    pending_confirmation: int = Field(
+        description="Resultados reales reportados por estudiantes, aún sin confirmar (no entrenan)"
+    )
     available_rows: int = Field(description="Total disponible para entrenar")
     minimum_rows: int = Field(description="Mínimo de filas para poder entrenar")
     last_model_version: str | None
@@ -111,6 +116,7 @@ def summary(_: Admin, training_data: TrainingData) -> TrainingDataSummaryOut:
     return TrainingDataSummaryOut(
         uploaded_rows=result.uploaded_rows,
         labeled_predictions=result.labeled_predictions,
+        pending_confirmation=result.pending_confirmation,
         available_rows=result.available_rows,
         minimum_rows=result.minimum_rows,
         last_model_version=result.last_model_version,

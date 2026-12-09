@@ -66,3 +66,12 @@ Cumple los 8 criterios de aceptación (C1–C8).
 - El 11,6 % del test son falsos positivos, que pueden generar preocupación: se mitiga con el
   lenguaje de "estimación" y el aviso.
 - La edad tiene pocos casos por encima de los 40 años.
+- **Comparación entre versiones (C9).** Cada entrenamiento divide en train/validación/test los
+  datos que hay en ese momento. Si entre dos entrenamientos se agregan filas, el candidato y el
+  modelo activo se evalúan sobre conjuntos de test distintos, así que la comparación de ROC-AUC
+  es orientativa. La solución completa sería reservar un conjunto de referencia fijo que ningún
+  modelo use para entrenar; queda como trabajo futuro.
+- **Reproducibilidad de los datos.** No se guarda una copia de las filas usadas por cada modelo,
+  solo su huella (`data_fingerprint`) y los conteos por fuente. Si después un administrador
+  corrige un resultado real, se puede detectar que los datos cambiaron (la huella ya no
+  coincide), pero no reconstruir el conjunto anterior.

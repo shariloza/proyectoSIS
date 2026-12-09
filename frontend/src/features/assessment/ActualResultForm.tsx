@@ -5,7 +5,7 @@ import { ErrorAlert } from "../../components/Status";
 
 /**
  * Pregunta opcional después de la estimación: el resultado real.
- * Se guarda junto al resultado de la IA y ayuda a re-entrenar el modelo.
+ * Se guarda junto al resultado de la IA; entra al re-entrenamiento solo cuando un administrador lo confirma.
  */
 export function ActualResultForm({ predictionId }: { predictionId: string }) {
   const save = useMutation({ mutationFn: (actual: 0 | 1) => api.recordActualResult(predictionId, actual) });
@@ -13,7 +13,8 @@ export function ActualResultForm({ predictionId }: { predictionId: string }) {
   if (save.isSuccess) {
     return (
       <section className="card alert-success" role="status">
-        Gracias. Guardamos el resultado real junto a la estimación; servirá para mejorar el modelo.
+        Gracias. Guardamos el resultado real junto a la estimación. Cuando un administrador lo confirme,
+        servirá para mejorar el modelo.
       </section>
     );
   }

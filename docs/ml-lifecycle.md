@@ -14,7 +14,10 @@ rechaza si no se puede leer o le faltan columnas. El tratamiento de cada hallazg
 [datasets.md](datasets.md).
 
 Un entrenamiento usa **todos los datos de la base**: las filas cargadas por CSV y las
-predicciones con resultado real ingresado por una persona. Son dos revisiones distintas: la
+predicciones con resultado real **registrado o confirmado por un administrador**. Lo que reporta
+el estudiante sin cuenta se guarda, pero queda "sin confirmar" y no entra al entrenamiento ni a
+la evaluación hasta que un administrador lo confirma en el Historial: así nadie puede meter
+resultados falsos en el modelo. Son dos revisiones distintas: la
 **carga** acepta o descarta cada fila; el **entrenamiento** exige además, sobre el total
 deduplicado, al menos 500 filas (409 al encolar si no hay) y las dos clases (FAILED en el worker).
 El CSV no se guarda como archivo: solo sus filas, en PostgreSQL.
@@ -58,7 +61,10 @@ Cada versión es inmutable y se guarda **completa en la tabla `model_versions`**
 el Pipeline serializado con joblib (`serialized_model`, bytea), su huella SHA-256, cuántas filas
 usó y de dónde salieron, algoritmo, hiperparámetros, semilla, versión del preprocesamiento,
 métricas de validación y test, comparación de candidatos, criterios, versiones de Python y
-librerías y estado.
+librerías y estado. En `data_summary.data_fingerprint` queda la **huella SHA-256 del conjunto
+exacto** de filas (variables y resultado) con el que se entrenó: no depende del orden de las
+filas y cambia si cambia cualquier valor o resultado. Sirve para comprobar si dos modelos usaron
+los mismos datos.
 
 Antes de cargar un modelo se verifica su SHA-256 y que coincidan las versiones de scikit-learn,
 numpy, pandas y joblib. Si no coinciden, se rechaza (`ArtifactError`).

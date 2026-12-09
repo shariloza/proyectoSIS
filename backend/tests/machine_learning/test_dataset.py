@@ -11,6 +11,7 @@ from app.machine_learning.dataset import (
     row_hash,
 )
 from app.machine_learning.schema import FEATURE_COLUMNS, TARGET
+from app.modules.datasets.application.training_data import fingerprint
 
 SUICIDAL = "Have you ever had suicidal thoughts ?"
 NEWLINE = chr(10)
@@ -150,3 +151,13 @@ def test_prepare_drops_invalid_and_repeated_rows(raw: pd.DataFrame) -> None:
     assert result.report["rows_duplicated"] >= 4
     assert len(result.features) == len(result.target)
     assert SUICIDAL in result.report["excluded_columns"]
+
+
+def test_data_fingerprint_ignores_order_but_not_values(raw: pd.DataFrame) -> None:
+    rows = check_rows(raw).valid.head(50)
+    changed = rows.copy()
+    changed[TARGET] = changed[TARGET].where(changed.index != 0, 1 - changed[TARGET])
+
+    assert fingerprint(rows) == fingerprint(rows.iloc[::-1])
+    assert fingerprint(rows) != fingerprint(changed)
+    assert fingerprint(rows) != fingerprint(rows.head(49))

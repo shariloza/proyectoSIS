@@ -171,7 +171,7 @@
           "Predicciones"
         ],
         "summary": "Registrar el resultado real de una predicción",
-        "description": "Guarda el resultado real (0/1) junto al resultado de la IA. Quien hizo la predicción puede registrarlo **una vez** sin cuenta; un administrador puede registrarlo o corregirlo siempre. Las predicciones con resultado real se suman a los datos de entrenamiento. Sin cuenta, comparte el límite de 30 solicitudes/min por IP de las predicciones. La respuesta no incluye los datos del perfil.",
+        "description": "Guarda el resultado real (0/1) junto al resultado de la IA. Quien hizo la predicción puede registrarlo **una vez** sin cuenta (límite de 30 solicitudes/min por IP); un administrador puede registrarlo, confirmarlo o corregirlo siempre. Solo los resultados registrados o confirmados por un administrador entran al entrenamiento. La respuesta no incluye los datos del perfil.",
         "operationId": "record_actual_result_api_v1_predictions__prediction_id__actual_result_put",
         "security": [
           {
@@ -1606,6 +1606,11 @@
             ],
             "title": "Actual Recorded At"
           },
+          "actual_confirmed": {
+            "type": "boolean",
+            "title": "Actual Confirmed",
+            "description": "True si lo registró o confirmó un administrador; solo esos entrenan"
+          },
           "probability": {
             "type": "number",
             "title": "Probability"
@@ -1635,6 +1640,7 @@
           "prediction",
           "actual_class",
           "actual_recorded_at",
+          "actual_confirmed",
           "probability",
           "risk_band",
           "model_version",
@@ -1896,7 +1902,12 @@
           "labeled_predictions": {
             "type": "integer",
             "title": "Labeled Predictions",
-            "description": "Predicciones con resultado real"
+            "description": "Predicciones con resultado real confirmado por un administrador (entrenan)"
+          },
+          "pending_confirmation": {
+            "type": "integer",
+            "title": "Pending Confirmation",
+            "description": "Resultados reales reportados por estudiantes, aún sin confirmar (no entrenan)"
           },
           "available_rows": {
             "type": "integer",
@@ -1940,6 +1951,7 @@
         "required": [
           "uploaded_rows",
           "labeled_predictions",
+          "pending_confirmation",
           "available_rows",
           "minimum_rows",
           "last_model_version",
