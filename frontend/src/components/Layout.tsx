@@ -10,8 +10,8 @@ const PUBLIC_LINKS = [
 
 const ADMIN_LINKS = [
   { to: "/admin/historial", label: "Historial" },
-  { to: "/admin/datasets", label: "Datasets" },
-  { to: "/admin/modelos", label: "Re-entrenamiento" },
+  { to: "/admin/datasets", label: "Datos" },
+  { to: "/admin/modelos", label: "Entrenamiento" },
 ];
 
 export function Layout() {

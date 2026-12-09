@@ -1,7 +1,7 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { api } from "../../api/client";
+import { api, type PredictionHistoryItem } from "../../api/client";
 import { ErrorAlert, Loading } from "../../components/Status";
 import { dateTime, percent, RISK_LABEL } from "../../lib/format";
 
@@ -35,8 +35,10 @@ export function HistoryPage() {
       <header className="page-header">
         <h1>Historial de predicciones</h1>
         <p>
-          Datos enviados, resultado y versión del modelo que lo produjo. Información sensible: acceso solo
-          para administración.
+          Cada predicción guarda los datos enviados, el <strong>resultado de la IA</strong>, el{" "}
+          <strong>resultado real</strong> (lo ingresa una persona) y la versión del modelo. Las predicciones
+          con resultado real se suman a los datos de entrenamiento. Información sensible: acceso solo para
+          administración.
         </p>
       </header>
       <section className="card">
@@ -53,8 +55,9 @@ export function HistoryPage() {
                   <tr>
                     <th>Fecha</th>
                     <th>Datos enviados</th>
-                    <th>Resultado</th>
+                    <th>Resultado IA</th>
                     <th className="numeric">Probabilidad</th>
+                    <th>Resultado real</th>
                     <th>Modelo</th>
                   </tr>
                 </thead>
@@ -71,6 +74,9 @@ export function HistoryPage() {
                         <span className={`badge badge-${item.risk_band}`}>{RISK_LABEL[item.risk_band]}</span>
                       </td>
                       <td className="numeric">{percent(item.probability)}</td>
+                      <td>
+                        <ActualResult item={item} />
+                      </td>
                       <td>{item.model_version}</td>
                     </tr>
                   ))}
@@ -101,6 +107,43 @@ export function HistoryPage() {
           </>
         )}
       </section>
+    </div>
+  );
+}
+
+const ACTUAL_LABEL = { 1: "Con depresión", 0: "Sin depresión" } as const;
+
+/** Resultado real de una predicción. El administrador puede registrarlo o corregirlo aquí. */
+function ActualResult({ item }: { item: PredictionHistoryItem }) {
+  const queryClient = useQueryClient();
+  const save = useMutation({
+    mutationFn: (actual: 0 | 1) => api.recordActualResult(item.id, actual),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["predictions"] }),
+  });
+  const matches = item.actual_class === null ? null : item.actual_class === item.prediction;
+
+  return (
+    <div className="stack" style={{ gap: "0.25rem" }}>
+      {matches !== null && (
+        <span className={`small check ${matches ? "check-ok" : "check-fail"}`}>
+          {matches ? "✓ La IA acertó" : "✗ La IA falló"}
+        </span>
+      )}
+      <div className="actual-buttons" role="group" aria-label="Resultado real">
+        {([1, 0] as const).map((value) => (
+          <button
+            key={value}
+            type="button"
+            className={`button ${item.actual_class === value ? "button-primary" : "button-secondary"}`}
+            aria-pressed={item.actual_class === value}
+            disabled={save.isPending}
+            onClick={() => save.mutate(value)}
+          >
+            {ACTUAL_LABEL[value]}
+          </button>
+        ))}
+      </div>
+      {save.isError && <span className="small check-fail">No se pudo guardar.</span>}
     </div>
   );
 }

@@ -1,7 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import type { FormEvent } from "react";
+import { Link } from "react-router-dom";
 
-import { api, type ModelDetail, type TrainingJob } from "../../api/client";
+import {
+  api,
+  ApiError,
+  type ModelDetail,
+  type TrainingDataSummary,
+  type TrainingJob,
+} from "../../api/client";
 import { ErrorAlert, Loading, StatusBadge } from "../../components/Status";
 import { dateTime, decimal } from "../../lib/format";
 import { AcceptanceTable } from "../metrics/MetricsPage";
@@ -11,11 +18,24 @@ const POLL_MS = 3000;
 const IN_PROGRESS = new Set(["PENDING", "RUNNING"]);
 const ACTIVATABLE = new Set(["APPROVED", "RETIRED"]);
 
+/** Modelo activo, o null si todavía no hay ninguno (sistema recién instalado). */
+async function activeModelOrNull(): Promise<ModelDetail | null> {
+  try {
+    return await api.activeModel();
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
 export function TrainingPage() {
   const queryClient = useQueryClient();
-  const refreshModels = () => queryClient.invalidateQueries({ queryKey: ["models"] });
+  const refreshModels = () => {
+    void queryClient.invalidateQueries({ queryKey: ["models"] });
+    void queryClient.invalidateQueries({ queryKey: ["training-data"] });
+  };
 
-  const datasets = useQuery({ queryKey: ["datasets"], queryFn: api.datasets });
+  const summary = useQuery({ queryKey: ["training-data"], queryFn: api.trainingDataSummary });
   const jobs = useQuery({
     queryKey: ["training-jobs"],
     queryFn: api.trainingJobs,
@@ -23,54 +43,46 @@ export function TrainingPage() {
     refetchInterval: (query) =>
       query.state.data?.some((job) => IN_PROGRESS.has(job.status)) ? POLL_MS : false,
   });
-  const [datasetId, setDatasetId] = useState("");
   const enqueue = useMutation({
     mutationFn: api.enqueueTraining,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["training-jobs"] }),
   });
 
   const latest = jobs.data?.[0];
+  const isFirstModel = summary.data?.last_model_version === null;
+  const enoughRows = summary.data ? summary.data.available_rows >= summary.data.minimum_rows : false;
+  const busy = latest !== undefined && IN_PROGRESS.has(latest.status);
+  const actionLabel = isFirstModel ? "Entrenar el primer modelo" : "Re-entrenar";
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const chosen = datasetId || datasets.data?.[0]?.id;
-    if (chosen) enqueue.mutate(chosen);
+    enqueue.mutate();
   };
 
   return (
     <div className="stack">
       <header className="page-header">
-        <h1>Re-entrenamiento del modelo</h1>
+        <h1>Entrenamiento del modelo</h1>
         <p>
-          El entrenamiento corre en segundo plano. El modelo resultante queda como <strong>candidato</strong>:
-          solo se activa si cumple los criterios de aceptación y tú lo confirmas. Siempre puedes volver a la
-          versión anterior.
+          El modelo se entrena con <strong>todos los datos de la base</strong>: las filas cargadas por CSV y
+          las predicciones a las que alguien les registró el resultado real. El entrenamiento corre en segundo
+          plano y el modelo resultante nunca se activa solo: tú decides si lo activas. Siempre puedes volver a
+          la versión anterior.
         </p>
       </header>
 
       <form className="card stack" onSubmit={submit}>
-        <h2>1. Lanzar un re-entrenamiento</h2>
-        {datasets.isPending && <Loading />}
-        <ErrorAlert error={datasets.error} />
-        {datasets.data && (
-          <div className="field">
-            <label htmlFor="dataset">Dataset</label>
-            <select id="dataset" value={datasetId} onChange={(event) => setDatasetId(event.target.value)}>
-              {datasets.data.map((dataset) => (
-                <option key={dataset.id} value={dataset.id}>
-                  {dataset.original_filename} · {dataset.row_count.toLocaleString("es")} filas ·{" "}
-                  {dateTime(dataset.created_at)}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+        <h2>1. {actionLabel}</h2>
+        {summary.isPending && <Loading />}
+        <ErrorAlert error={summary.error} />
+        {summary.data && <DataToUse summary={summary.data} enoughRows={enoughRows} />}
         <ErrorAlert error={enqueue.error} />
         <button
           className="button button-primary"
           type="submit"
-          disabled={enqueue.isPending || !datasets.data?.length}
+          disabled={enqueue.isPending || !enoughRows || busy}
         >
-          {enqueue.isPending ? "Enviando…" : "Re-entrenar"}
+          {enqueue.isPending ? "Enviando…" : actionLabel}
         </button>
       </form>
 
@@ -78,15 +90,44 @@ export function TrainingPage() {
         <h2>2. Estado del último trabajo</h2>
         {jobs.isPending && <Loading />}
         <ErrorAlert error={jobs.error} />
-        {jobs.data && !latest && <p className="muted">Aún no se ha solicitado ningún re-entrenamiento.</p>}
+        {jobs.data && !latest && <p className="muted">Aún no se ha solicitado ningún entrenamiento.</p>}
         {latest && <JobStatus job={latest} />}
       </section>
 
       {latest?.result_model && (
-        <CandidateComparison candidateId={latest.result_model.id} onChanged={refreshModels} />
+        <CandidateReview candidateId={latest.result_model.id} onChanged={refreshModels} />
       )}
 
       <Versions onChanged={refreshModels} />
+    </div>
+  );
+}
+
+function DataToUse({ summary, enoughRows }: { summary: TrainingDataSummary; enoughRows: boolean }) {
+  if (!enoughRows) {
+    return (
+      <div className="alert alert-warning" role="status">
+        Hay {summary.available_rows.toLocaleString("es")} filas en la base y se necesitan al menos{" "}
+        {summary.minimum_rows.toLocaleString("es")} para entrenar.{" "}
+        <Link to="/admin/datasets">Cargar un CSV →</Link>
+      </div>
+    );
+  }
+  return (
+    <div className="alert alert-info stack" role="status">
+      <span>
+        Se entrenará con <strong>{summary.available_rows.toLocaleString("es")} filas</strong>:{" "}
+        {summary.uploaded_rows.toLocaleString("es")} de cargas CSV y{" "}
+        {summary.labeled_predictions.toLocaleString("es")} predicciones con resultado real.
+      </span>
+      {summary.last_model_version ? (
+        <span className="small">
+          Hay {summary.new_rows_since_last_model.toLocaleString("es")} filas nuevas desde el último modelo (
+          {summary.last_model_version}, entrenado con {summary.last_model_rows?.toLocaleString("es")} filas).
+        </span>
+      ) : (
+        <span className="small">Todavía no hay modelos: este será el v1.</span>
+      )}
     </div>
   );
 }
@@ -121,48 +162,39 @@ function JobStatus({ job }: { job: TrainingJob }) {
   );
 }
 
-function CandidateComparison({ candidateId, onChanged }: { candidateId: string; onChanged: () => void }) {
+function CandidateReview({ candidateId, onChanged }: { candidateId: string; onChanged: () => void }) {
   const candidate = useQuery({ queryKey: ["models", candidateId], queryFn: () => api.model(candidateId) });
-  const active = useQuery({ queryKey: ["models", "active"], queryFn: api.activeModel });
+  const active = useQuery({ queryKey: ["models", "active"], queryFn: activeModelOrNull });
   const activate = useMutation({ mutationFn: api.activate, onSuccess: onChanged });
 
   if (candidate.isPending || active.isPending) return <Loading />;
   if (candidate.error || active.error) return <ErrorAlert error={candidate.error ?? active.error} />;
 
-  const isActive = candidate.data.id === active.data.id;
+  const current = active.data;
+  const isActive = candidate.data.id === current?.id;
+  const confirmation = current
+    ? `¿Activar el modelo ${candidate.data.version}? El modelo actual quedará retirado.`
+    : `¿Activar el modelo ${candidate.data.version}? Las predicciones empezarán a usarlo.`;
+
   return (
     <section className="card stack">
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h2>
-          3. Candidato {candidate.data.version} frente al activo {active.data.version}
+          3. Candidato {candidate.data.version}
+          {current && !isActive ? ` frente al activo ${current.version}` : ""}
         </h2>
         <StatusBadge status={candidate.data.status} />
       </div>
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Métrica (test)</th>
-              <th className="numeric">Activo {active.data.version}</th>
-              <th className="numeric">Candidato {candidate.data.version}</th>
-              <th className="numeric">Diferencia</th>
-            </tr>
-          </thead>
-          <tbody>
-            {comparisonRows(active.data, candidate.data).map((row) => (
-              <tr key={row.label}>
-                <td>{row.label}</td>
-                <td className="numeric">{decimal(row.active)}</td>
-                <td className="numeric">{decimal(row.candidate)}</td>
-                <td className={`numeric check ${row.candidate >= row.active ? "check-ok" : "check-fail"}`}>
-                  {row.candidate >= row.active ? "+" : ""}
-                  {decimal(row.candidate - row.active)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <p className="small muted" style={{ margin: 0 }}>
+        Entrenado con {candidate.data.training_row_count.toLocaleString("es")} filas.
+      </p>
+      {current && !isActive && <ComparisonTable active={current} candidate={candidate.data} />}
+      {!current && (
+        <p className="small">
+          Todavía no hay un modelo activo. Revisa los criterios y, si te convence, actívalo para empezar a
+          predecir.
+        </p>
+      )}
       <details>
         <summary>Criterios de aceptación del candidato</summary>
         <AcceptanceTable model={candidate.data} />
@@ -177,15 +209,7 @@ function CandidateComparison({ candidateId, onChanged }: { candidateId: string; 
         <button
           className="button button-primary"
           disabled={!ACTIVATABLE.has(candidate.data.status) || activate.isPending}
-          onClick={() => {
-            if (
-              window.confirm(
-                `¿Activar el modelo ${candidate.data.version}? El modelo actual quedará retirado.`,
-              )
-            ) {
-              activate.mutate(candidate.data.id);
-            }
-          }}
+          onClick={() => window.confirm(confirmation) && activate.mutate(candidate.data.id)}
         >
           Activar {candidate.data.version}
         </button>
@@ -199,17 +223,51 @@ function CandidateComparison({ candidateId, onChanged }: { candidateId: string; 
   );
 }
 
+function ComparisonTable({ active, candidate }: { active: ModelDetail; candidate: ModelDetail }) {
+  return (
+    <div className="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Métrica (test)</th>
+            <th className="numeric">Activo {active.version}</th>
+            <th className="numeric">Candidato {candidate.version}</th>
+            <th className="numeric">Diferencia</th>
+          </tr>
+        </thead>
+        <tbody>
+          {comparisonRows(active, candidate).map((row) => (
+            <tr key={row.label}>
+              <td>{row.label}</td>
+              <td className="numeric">{decimal(row.active)}</td>
+              <td className="numeric">{decimal(row.candidate)}</td>
+              <td className={`numeric check ${row.candidate >= row.active ? "check-ok" : "check-fail"}`}>
+                {row.candidate >= row.active ? "+" : ""}
+                {decimal(row.candidate - row.active)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function comparisonRows(active: ModelDetail, candidate: ModelDetail) {
-  const a = testMetrics(active);
-  const c = testMetrics(candidate);
+  const activeMetrics = testMetrics(active);
+  const candidateMetrics = testMetrics(candidate);
   return [
-    { label: "ROC-AUC", active: a.roc_auc, candidate: c.roc_auc },
-    { label: "F1 macro", active: a.f1_macro, candidate: c.f1_macro },
-    { label: "Recall (con depresión)", active: a.per_class["1"].recall, candidate: c.per_class["1"].recall },
+    { label: "ROC-AUC", active: activeMetrics.roc_auc, candidate: candidateMetrics.roc_auc },
+    { label: "F1 macro", active: activeMetrics.f1_macro, candidate: candidateMetrics.f1_macro },
+    {
+      label: "Recall (con depresión)",
+      active: activeMetrics.per_class["1"].recall,
+      candidate: candidateMetrics.per_class["1"].recall,
+    },
     {
       label: "Precisión (con depresión)",
-      active: a.per_class["1"].precision,
-      candidate: c.per_class["1"].precision,
+      active: activeMetrics.per_class["1"].precision,
+      candidate: candidateMetrics.per_class["1"].precision,
     },
   ];
 }
@@ -239,7 +297,8 @@ function Versions({ onChanged }: { onChanged: () => void }) {
       )}
       {models.isPending && <Loading />}
       <ErrorAlert error={models.error} />
-      {models.data && (
+      {models.data?.length === 0 && <p className="muted">Todavía no hay modelos entrenados.</p>}
+      {models.data && models.data.length > 0 && (
         <div className="table-wrap">
           <table>
             <thead>
@@ -247,6 +306,7 @@ function Versions({ onChanged }: { onChanged: () => void }) {
                 <th>Versión</th>
                 <th>Estado</th>
                 <th className="numeric">ROC-AUC</th>
+                <th className="numeric">Filas</th>
                 <th>Entrenado</th>
                 <th>Acción</th>
               </tr>
@@ -261,6 +321,7 @@ function Versions({ onChanged }: { onChanged: () => void }) {
                     <StatusBadge status={modelVersion.status} />
                   </td>
                   <td className="numeric">{decimal(modelVersion.roc_auc)}</td>
+                  <td className="numeric">{modelVersion.training_row_count.toLocaleString("es")}</td>
                   <td>{dateTime(modelVersion.trained_at)}</td>
                   <td>
                     {ACTIVATABLE.has(modelVersion.status) && (
