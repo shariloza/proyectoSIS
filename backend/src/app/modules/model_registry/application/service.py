@@ -2,13 +2,11 @@
 
 import uuid
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.machine_learning.artifact import MODEL_FILE
 from app.modules.model_registry.domain.status import (
     ActivationAction,
     ModelStatus,
@@ -32,14 +30,16 @@ class ModelRegistryService:
     def register(
         self,
         metadata: dict[str, Any],
+        serialized_model: bytes,
         *,
-        dataset_id: uuid.UUID,
-        training_job_id: uuid.UUID | None,
+        training_job_id: uuid.UUID,
     ) -> ModelVersionRecord:
+        """Guarda la versión entrenada (con el modelo serializado). Nunca la activa."""
         record = ModelVersionRecord(
             version=metadata["version"],
-            dataset_id=dataset_id,
             training_job_id=training_job_id,
+            training_row_count=metadata["data"]["training_rows"],
+            data_summary=metadata["data"],
             algorithm=metadata["algorithm"],
             hyperparameters=metadata["hyperparameters"],
             metrics=metadata["metrics"],
@@ -47,8 +47,8 @@ class ModelRegistryService:
             dependencies=metadata["dependencies"],
             preprocessing_version=metadata["preprocessing_version"],
             random_seed=metadata["random_seed"],
-            artifact_path=str(Path("models") / metadata["version"] / MODEL_FILE),
-            artifact_sha256=metadata["artifact"]["sha256"],
+            serialized_model=serialized_model,
+            model_sha256=metadata["model_sha256"],
             status=metadata["status"],
             trained_at=datetime.fromisoformat(metadata["trained_at"]),
         )

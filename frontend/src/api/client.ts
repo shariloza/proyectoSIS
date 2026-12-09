@@ -10,7 +10,9 @@ export type Prediction = Schemas["PredictionOut"];
 export type PredictionPage = Schemas["PredictionPage"];
 export type ModelDetail = Schemas["ModelDetail"];
 export type ModelSummary = Schemas["ModelSummary"];
-export type Dataset = Schemas["DatasetOut"];
+export type PredictionHistoryItem = Schemas["PredictionHistoryItem"];
+export type DatasetUpload = Schemas["DatasetUploadOut"];
+export type TrainingDataSummary = Schemas["TrainingDataSummaryOut"];
 export type TrainingJob = Schemas["TrainingJobOut"];
 
 const BASE_URL = "/api/v1";
@@ -111,6 +113,10 @@ export const api = {
     request<Schemas["TokenOut"]>("POST", "/auth/login", { json: { email, password } }),
 
   predict: (profile: StudentProfile) => request<Prediction>("POST", "/predictions", { json: profile }),
+  recordActualResult: (predictionId: string, actualClass: 0 | 1) =>
+    request<PredictionHistoryItem>("PUT", `/predictions/${predictionId}/actual-result`, {
+      json: { actual_class: actualClass },
+    }),
   history: (page: number, size: number, modelVersionId?: string) =>
     request<PredictionPage>("GET", "/predictions", {
       query: { page, size, model_version_id: modelVersionId },
@@ -122,15 +128,15 @@ export const api = {
   activate: (id: string) => request<ModelDetail>("POST", `/models/${id}/activate`),
   rollback: () => request<ModelDetail>("POST", "/models/rollback"),
 
-  datasets: () => request<Dataset[]>("GET", "/datasets"),
+  uploads: () => request<DatasetUpload[]>("GET", "/datasets"),
+  trainingDataSummary: () => request<TrainingDataSummary>("GET", "/datasets/summary"),
   uploadDataset: (file: File) => {
     const form = new FormData();
     form.append("file", file);
-    return request<Dataset>("POST", "/datasets", { form });
+    return request<DatasetUpload>("POST", "/datasets", { form });
   },
 
   trainingJobs: () => request<TrainingJob[]>("GET", "/training-jobs"),
   trainingJob: (id: string) => request<TrainingJob>("GET", `/training-jobs/${id}`),
-  enqueueTraining: (datasetId: string) =>
-    request<TrainingJob>("POST", "/training-jobs", { json: { dataset_id: datasetId } }),
+  enqueueTraining: () => request<TrainingJob>("POST", "/training-jobs"),
 };

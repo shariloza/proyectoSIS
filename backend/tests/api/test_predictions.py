@@ -1,3 +1,5 @@
+import uuid
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -79,6 +81,65 @@ def test_history_is_paginated(client: TestClient, admin_headers: dict[str, str])
     assert page["total"] >= 3
     dates = [item["created_at"] for item in page["items"]]
     assert dates == sorted(dates, reverse=True)
+
+
+def test_actual_result_is_stored_next_to_the_ai_result(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    prediction = client.post(URL, json=VALID_PROFILE).json()
+
+    response = client.put(f"{URL}/{prediction['id']}/actual-result", json={"actual_class": 1})
+
+    assert response.status_code == 200
+    assert response.json()["actual_class"] == 1
+    assert response.json()["prediction"] == prediction["prediction"]
+    history = client.get(URL, params={"size": 100}, headers=admin_headers).json()
+    stored = next(item for item in history["items"] if item["id"] == prediction["id"])
+    assert stored["actual_class"] == 1
+    assert stored["actual_recorded_at"] is not None
+
+
+def test_without_account_the_actual_result_can_be_set_only_once(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    prediction_id = client.post(URL, json=VALID_PROFILE).json()["id"]
+    client.put(f"{URL}/{prediction_id}/actual-result", json={"actual_class": 0})
+
+    again = client.put(f"{URL}/{prediction_id}/actual-result", json={"actual_class": 1})
+    corrected = client.put(
+        f"{URL}/{prediction_id}/actual-result", json={"actual_class": 1}, headers=admin_headers
+    )
+
+    assert again.status_code == 409
+    assert corrected.status_code == 200
+    assert corrected.json()["actual_class"] == 1
+
+
+def test_labeled_predictions_count_as_training_data(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    before = client.get("/api/v1/datasets/summary", headers=admin_headers).json()
+    prediction_id = client.post(URL, json=VALID_PROFILE).json()["id"]
+
+    client.put(f"{URL}/{prediction_id}/actual-result", json={"actual_class": 0})
+
+    after = client.get("/api/v1/datasets/summary", headers=admin_headers).json()
+    assert after["labeled_predictions"] == before["labeled_predictions"] + 1
+
+
+@pytest.mark.parametrize("body", [{"actual_class": 2}, {"actual_class": "sí"}, {}])
+def test_actual_result_must_be_zero_or_one(client: TestClient, body: dict[str, object]) -> None:
+    prediction_id = client.post(URL, json=VALID_PROFILE).json()["id"]
+
+    response = client.put(f"{URL}/{prediction_id}/actual-result", json=body)
+
+    assert response.status_code == 422
+
+
+def test_actual_result_of_unknown_prediction(client: TestClient) -> None:
+    response = client.put(f"{URL}/{uuid.uuid4()}/actual-result", json={"actual_class": 1})
+
+    assert response.status_code == 404
 
 
 def test_history_rejects_invalid_page_size(

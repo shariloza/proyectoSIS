@@ -41,7 +41,6 @@ class Settings(BaseSettings):
     admin_password: SecretStr = Field(min_length=12)
 
     cors_origins: list[str] = Field(min_length=1)
-    artifacts_directory: Path
     max_upload_megabytes: int = Field(ge=1, le=50)
     training_timeout_seconds: int = Field(ge=60, le=3600)
 

@@ -28,6 +28,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/predictions/{prediction_id}/actual-result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Registrar el resultado real de una predicción
+         * @description Guarda el resultado real (0/1) junto al resultado de la IA. Quien hizo la predicción puede registrarlo **una vez** sin cuenta; un administrador puede registrarlo o corregirlo siempre. Las predicciones con resultado real se suman a los datos de entrenamiento.
+         */
+        put: operations["record_actual_result_api_v1_predictions__prediction_id__actual_result_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/models/active": {
         parameters: {
             query?: never;
@@ -126,14 +146,34 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Listar datasets subidos (admin) */
-        get: operations["list_datasets_api_v1_datasets_get"];
+        /** Historial de cargas (admin) */
+        get: operations["list_uploads_api_v1_datasets_get"];
         put?: never;
         /**
-         * Subir un archivo de entrenamiento (admin)
-         * @description Acepta un CSV con las columnas del dataset original. Se valida formato, tamaño, columnas, tipos y dominios ANTES de aceptarlo. Se guarda versionado por su SHA-256.
+         * Cargar un CSV de entrenamiento (admin)
+         * @description Revisa el archivo **fila por fila**. Las filas inválidas y las duplicadas (ya presentes en la base) no se guardan, pero se cuentan. Las nuevas se guardan en la tabla `training_rows`. El archivo no se guarda. Solo se rechaza entero si no es un CSV legible o le faltan columnas. Las columnas excluidas del modelo se ignoran.
          */
         post: operations["upload_api_v1_datasets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/datasets/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Datos disponibles para entrenar (admin)
+         * @description Cuántas filas hay en la base y cuántas son nuevas desde el último modelo.
+         */
+        get: operations["summary_api_v1_datasets_summary_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -151,8 +191,8 @@ export interface paths {
         get: operations["recent_api_v1_training_jobs_get"];
         put?: never;
         /**
-         * Solicitar un re-entrenamiento (admin)
-         * @description Crea un trabajo asíncrono que procesa el worker. El modelo resultante queda como APPROVED o REJECTED y nunca se activa solo. Solo puede haber un trabajo en curso.
+         * Solicitar un entrenamiento (admin)
+         * @description Crea un trabajo asíncrono que procesa el worker. Entrena con **todos** los datos de la base: filas cargadas por CSV y predicciones con resultado real. El modelo resultante queda como APPROVED o REJECTED y nunca se activa solo (también el primero). Solo puede haber un trabajo en curso. Requiere al menos 500 filas.
          */
         post: operations["enqueue_api_v1_training_jobs_post"];
         delete?: never;
@@ -168,7 +208,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Estado de un re-entrenamiento (admin) */
+        /** Estado de un entrenamiento (admin) */
         get: operations["get_job_api_v1_training_jobs__job_id__get"];
         put?: never;
         post?: never;
@@ -236,6 +276,15 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ActualResultIn */
+        ActualResultIn: {
+            /**
+             * Actual Class
+             * @description Resultado real: 1 = tiene depresión, 0 = no tiene
+             * @enum {integer}
+             */
+            actual_class: 0 | 1;
+        };
         /** Body_upload_api_v1_datasets_post */
         Body_upload_api_v1_datasets_post: {
             /**
@@ -244,8 +293,8 @@ export interface components {
              */
             file: string;
         };
-        /** DatasetOut */
-        DatasetOut: {
+        /** DatasetUploadOut */
+        DatasetUploadOut: {
             /**
              * Id
              * Format: uuid
@@ -253,16 +302,41 @@ export interface components {
             id: string;
             /** Original Filename */
             original_filename: string;
-            /** Sha256 */
-            sha256: string;
-            /** Row Count */
-            row_count: number;
-            /** Size Bytes */
-            size_bytes: number;
-            /** Validation Report */
-            validation_report: {
-                [key: string]: unknown;
-            };
+            /**
+             * Rows Received
+             * @description Filas que traía el archivo
+             */
+            rows_received: number;
+            /**
+             * Rows Loaded
+             * @description Filas nuevas guardadas en la base
+             */
+            rows_loaded: number;
+            /**
+             * Rows Duplicated
+             * @description Filas que ya estaban en la base o repetidas
+             */
+            rows_duplicated: number;
+            /**
+             * Rows Invalid
+             * @description Filas con datos fuera de rango o mal escritos
+             */
+            rows_invalid: number;
+            /**
+             * Message
+             * @description Resumen listo para mostrar al usuario
+             */
+            message: string;
+            /**
+             * Invalid Rows
+             * @description Detalle de las primeras 500 filas inválidas
+             */
+            invalid_rows: components["schemas"]["InvalidRowOut"][];
+            /**
+             * Ignored Columns
+             * @description Columnas del archivo que se ignoraron y no se guardaron
+             */
+            ignored_columns: string[];
             /**
              * Created At
              * Format: date-time
@@ -298,6 +372,16 @@ export interface components {
             status: "ok";
             /** Model Version */
             model_version?: string | null;
+        };
+        /** InvalidRowOut */
+        InvalidRowOut: {
+            /**
+             * Line
+             * @description Línea del archivo (la cabecera es la línea 1)
+             */
+            line: number;
+            /** Reasons */
+            reasons: string[];
         };
         /**
          * JobStatus
@@ -336,6 +420,11 @@ export interface components {
              */
             approved: boolean;
             /**
+             * Training Row Count
+             * @description Filas usadas para entrenar
+             */
+            training_row_count: number;
+            /**
              * Trained At
              * Format: date-time
              */
@@ -343,12 +432,17 @@ export interface components {
             /** Activated At */
             activated_at: string | null;
             /**
-             * Dataset Id
+             * Training Job Id
              * Format: uuid
              */
-            dataset_id: string;
-            /** Training Job Id */
-            training_job_id: string | null;
+            training_job_id: string;
+            /**
+             * Data Summary
+             * @description De dónde salieron las filas (CSV y predicciones), balance de clases y división
+             */
+            data_summary: {
+                [key: string]: unknown;
+            };
             /** Hyperparameters */
             hyperparameters: {
                 [key: string]: unknown;
@@ -375,8 +469,11 @@ export interface components {
             preprocessing_version: string;
             /** Random Seed */
             random_seed: number;
-            /** Artifact Sha256 */
-            artifact_sha256: string;
+            /**
+             * Model Sha256
+             * @description Huella del modelo serializado guardado en la base
+             */
+            model_sha256: string;
         };
         /**
          * ModelStatus
@@ -408,6 +505,11 @@ export interface components {
              */
             approved: boolean;
             /**
+             * Training Row Count
+             * @description Filas usadas para entrenar
+             */
+            training_row_count: number;
+            /**
              * Trained At
              * Format: date-time
              */
@@ -426,8 +528,18 @@ export interface components {
             input: {
                 [key: string]: unknown;
             };
-            /** Prediction */
+            /**
+             * Prediction
+             * @description Resultado de la IA
+             */
             prediction: number;
+            /**
+             * Actual Class
+             * @description Resultado real ingresado por una persona
+             */
+            actual_class: number | null;
+            /** Actual Recorded At */
+            actual_recorded_at: string | null;
             /** Probability */
             probability: number;
             risk_band: components["schemas"]["RiskBand"];
@@ -570,13 +682,37 @@ export interface components {
              */
             expires_in: number;
         };
-        /** TrainingJobCreate */
-        TrainingJobCreate: {
+        /** TrainingDataSummaryOut */
+        TrainingDataSummaryOut: {
             /**
-             * Dataset Id
-             * Format: uuid
+             * Uploaded Rows
+             * @description Filas cargadas desde CSV
              */
-            dataset_id: string;
+            uploaded_rows: number;
+            /**
+             * Labeled Predictions
+             * @description Predicciones con resultado real
+             */
+            labeled_predictions: number;
+            /**
+             * Available Rows
+             * @description Total disponible para entrenar
+             */
+            available_rows: number;
+            /**
+             * Minimum Rows
+             * @description Mínimo de filas para poder entrenar
+             */
+            minimum_rows: number;
+            /** Last Model Version */
+            last_model_version: string | null;
+            /**
+             * Last Model Rows
+             * @description Filas que usó el último modelo entrenado
+             */
+            last_model_rows: number | null;
+            /** New Rows Since Last Model */
+            new_rows_since_last_model: number;
         };
         /** TrainingJobOut */
         TrainingJobOut: {
@@ -585,11 +721,6 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /**
-             * Dataset Id
-             * Format: uuid
-             */
-            dataset_id: string;
             status: components["schemas"]["JobStatus"];
             /** Attempts */
             attempts: number;
@@ -721,6 +852,77 @@ export interface operations {
             };
             /** @description Servicio no disponible (sin modelo activo o base de datos caída) */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    record_actual_result_api_v1_predictions__prediction_id__actual_result_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                prediction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActualResultIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PredictionHistoryItem"];
+                };
+            };
+            /** @description No autenticado o token inválido */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sin permisos de administrador */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflicto con el estado actual */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Datos de entrada inválidos */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -969,7 +1171,7 @@ export interface operations {
             };
         };
     };
-    list_datasets_api_v1_datasets_get: {
+    list_uploads_api_v1_datasets_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -984,7 +1186,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DatasetOut"][];
+                    "application/json": components["schemas"]["DatasetUploadOut"][];
                 };
             };
             /** @description No autenticado o token inválido */
@@ -1026,7 +1228,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DatasetOut"];
+                    "application/json": components["schemas"]["DatasetUploadOut"];
                 };
             };
             /** @description No autenticado o token inválido */
@@ -1040,15 +1242,6 @@ export interface operations {
             };
             /** @description Sin permisos de administrador */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflicto con el estado actual */
-            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1076,6 +1269,44 @@ export interface operations {
             };
             /** @description Datos de entrada inválidos */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    summary_api_v1_datasets_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingDataSummaryOut"];
+                };
+            };
+            /** @description No autenticado o token inválido */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sin permisos de administrador */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1130,11 +1361,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TrainingJobCreate"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             202: {
@@ -1163,26 +1390,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Recurso no encontrado */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
             /** @description Conflicto con el estado actual */
             409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Datos de entrada inválidos */
-            422: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -145,5 +145,92 @@ UPDATE predictions
 
 UPDATE alembic_version SET version_num='0002' WHERE alembic_version.version_num = '0001';
 
+-- Running upgrade 0002 -> 0003
+
+DROP INDEX ix_training_jobs_dataset_id;
+
+ALTER TABLE training_jobs DROP COLUMN dataset_id;
+
+DROP INDEX ix_model_versions_dataset_id;
+
+ALTER TABLE model_versions DROP COLUMN dataset_id;
+
+ALTER TABLE model_versions DROP COLUMN artifact_path;
+
+ALTER TABLE model_versions DROP CONSTRAINT ck_model_versions_artifact_sha256_length;
+
+ALTER TABLE model_versions RENAME artifact_sha256 TO model_sha256;
+
+ALTER TABLE model_versions ADD CONSTRAINT ck_model_versions_model_sha256_length CHECK (char_length(model_sha256) = 64);
+
+ALTER TABLE model_versions ADD COLUMN serialized_model BYTEA NOT NULL;
+
+ALTER TABLE model_versions ADD COLUMN training_row_count INTEGER NOT NULL;
+
+ALTER TABLE model_versions ADD COLUMN data_summary JSONB NOT NULL;
+
+ALTER TABLE model_versions ADD CONSTRAINT ck_model_versions_training_row_count_positive CHECK (training_row_count > 0);
+
+ALTER TABLE model_versions ALTER COLUMN training_job_id SET NOT NULL;
+
+DROP TABLE datasets;
+
+CREATE TABLE dataset_uploads (
+    id UUID DEFAULT gen_random_uuid() NOT NULL, 
+    original_filename VARCHAR(255) NOT NULL, 
+    file_sha256 VARCHAR(64) NOT NULL, 
+    size_bytes BIGINT NOT NULL, 
+    rows_received INTEGER NOT NULL, 
+    rows_loaded INTEGER NOT NULL, 
+    rows_duplicated INTEGER NOT NULL, 
+    rows_invalid INTEGER NOT NULL, 
+    invalid_rows JSONB NOT NULL, 
+    ignored_columns JSONB NOT NULL, 
+    uploaded_by UUID NOT NULL, 
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+    CONSTRAINT pk_dataset_uploads PRIMARY KEY (id), 
+    CONSTRAINT ck_dataset_uploads_row_counts_add_up CHECK (rows_received = rows_loaded + rows_duplicated + rows_invalid), 
+    CONSTRAINT ck_dataset_uploads_row_counts_non_negative CHECK (rows_loaded >= 0 AND rows_duplicated >= 0 AND rows_invalid >= 0), 
+    CONSTRAINT ck_dataset_uploads_file_sha256_length CHECK (char_length(file_sha256) = 64), 
+    CONSTRAINT fk_dataset_uploads_uploaded_by_admin_users FOREIGN KEY(uploaded_by) REFERENCES admin_users (id) ON DELETE RESTRICT
+);
+
+CREATE TABLE training_rows (
+    id BIGSERIAL NOT NULL, 
+    upload_id UUID NOT NULL, 
+    gender VARCHAR(10) NOT NULL, 
+    age FLOAT, 
+    grade_point_average FLOAT, 
+    academic_pressure FLOAT, 
+    study_satisfaction FLOAT, 
+    work_study_hours FLOAT, 
+    financial_stress FLOAT, 
+    sleep_duration VARCHAR(20) NOT NULL, 
+    dietary_habits VARCHAR(10) NOT NULL, 
+    education_level VARCHAR(15) NOT NULL, 
+    family_history VARCHAR(3) NOT NULL, 
+    depression SMALLINT NOT NULL, 
+    row_hash VARCHAR(64) NOT NULL, 
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+    CONSTRAINT pk_training_rows PRIMARY KEY (id), 
+    CONSTRAINT ck_training_rows_depression_binary CHECK (depression IN (0, 1)), 
+    CONSTRAINT fk_training_rows_upload_id_dataset_uploads FOREIGN KEY(upload_id) REFERENCES dataset_uploads (id) ON DELETE RESTRICT, 
+    CONSTRAINT uq_training_rows_row_hash UNIQUE (row_hash)
+);
+
+CREATE INDEX ix_training_rows_upload_id ON training_rows (upload_id);
+
+ALTER TABLE predictions ADD COLUMN actual_class SMALLINT;
+
+ALTER TABLE predictions ADD COLUMN actual_recorded_at TIMESTAMP WITH TIME ZONE;
+
+ALTER TABLE predictions ADD COLUMN actual_recorded_by UUID;
+
+ALTER TABLE predictions ADD CONSTRAINT ck_predictions_actual_class_binary CHECK (actual_class IN (0, 1));
+
+ALTER TABLE predictions ADD CONSTRAINT fk_predictions_actual_recorded_by_admin_users FOREIGN KEY(actual_recorded_by) REFERENCES admin_users (id) ON DELETE RESTRICT;
+
+UPDATE alembic_version SET version_num='0003' WHERE alembic_version.version_num = '0002';
+
 COMMIT;
 

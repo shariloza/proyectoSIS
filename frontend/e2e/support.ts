@@ -33,6 +33,11 @@ export function datasetSample(rows: number, transform: (line: string) => string 
   return Buffer.from(selected.map(transform).join("\n") + "\n");
 }
 
+/** El dataset original completo, tal como se descarga de Kaggle. */
+export function fullDataset(): Buffer {
+  return readFileSync(resolve(ROOT, "data", "raw", "student_depression_dataset.csv"));
+}
+
 export async function loginAsAdmin(page: Page): Promise<void> {
   const { email, password } = adminCredentials();
   await page.goto("/login");

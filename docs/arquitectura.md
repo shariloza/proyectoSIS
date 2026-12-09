@@ -6,6 +6,8 @@ Describe el sistema **tal como está implementado**. Las decisiones y su justifi
 ## Vista general
 
 Monolito modular en Python con dos procesos (API y worker), PostgreSQL y una SPA servida por Nginx.
+Todo el estado vive en PostgreSQL: filas de entrenamiento, predicciones y modelos serializados.
+No hay volúmenes de archivos.
 
 ```mermaid
 flowchart LR
@@ -13,21 +15,18 @@ flowchart LR
     W -->|/api/v1 proxy| A[api<br/>FastAPI + uvicorn]
     A --> DB[(PostgreSQL 16)]
     K[worker<br/>python -m app.worker] -->|cola SKIP LOCKED| DB
-    A -->|lee modelo activo<br/>guarda CSV| V[(volumen artifacts)]
-    K -->|lee dataset<br/>escribe candidato| V
     subgraph red interna de Docker
       A
       K
       DB
-      V
     end
 ```
 
 | Servicio | Imagen | Puerto publicado | Responsabilidad |
 |---|---|---|---|
 | `db` | `postgres:16.6-alpine` | `127.0.0.1:5432` | Persistencia |
-| `api` | `depression-risk-backend:1.0.0` | `127.0.0.1:8000` | Migraciones, datos iniciales, API REST |
-| `worker` | la misma imagen | — | Re-entrenamientos asíncronos |
+| `api` | `depression-risk-backend:1.0.0` | `127.0.0.1:8000` | Migraciones, administrador inicial, API REST |
+| `worker` | la misma imagen | — | Entrenamientos asíncronos con los datos de la base |
 | `web` | `depression-risk-web:1.0.0` | `127.0.0.1:8080` | SPA y proxy hacia la API |
 
 ## Backend (`backend/src/app`)
@@ -35,7 +34,7 @@ flowchart LR
 ```text
 main.py          fábrica de la app FastAPI (middleware, CORS, errores, routers)
 worker.py        proceso worker (señales, heartbeat)
-bootstrap.py     inicialización idempotente: admin + dataset semilla + modelo v1
+bootstrap.py     inicialización idempotente: solo el administrador (la base empieza vacía)
 records.py       registra todas las tablas (lo importa todo punto de entrada)
 config.py        Settings validadas al iniciar (fail fast)
 api/             dependencias HTTP, permisos, formato único de error

@@ -551,6 +551,36 @@ dd {
 .check-fail {
   color: var(--high);
 }
+/* Resultado de una carga de CSV */
+.counters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.counter {
+  border-radius: 999px;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.9rem;
+  background: var(--surface);
+}
+.counter b {
+  font-variant-numeric: tabular-nums;
+}
+.counter-loaded {
+  color: var(--low);
+}
+.counter-duplicated {
+  color: var(--moderate);
+}
+.counter-invalid {
+  color: var(--high);
+}
+/* Resultado real frente al resultado de la IA */
+.actual-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
 .sr-only {
   position: absolute;
   width: 1px;

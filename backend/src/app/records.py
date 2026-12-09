@@ -5,7 +5,7 @@ SQLAlchemy necesita conocer todas las tablas para resolver las claves foráneas.
 """
 
 from app.modules.auth.infrastructure.records import AdminUserRecord
-from app.modules.datasets.infrastructure.records import DatasetRecord
+from app.modules.datasets.infrastructure.records import DatasetUploadRecord, TrainingRowRecord
 from app.modules.model_registry.infrastructure.records import (
     ModelActivationEventRecord,
     ModelVersionRecord,
@@ -17,9 +17,10 @@ from app.shared.database import Base
 __all__ = [
     "AdminUserRecord",
     "Base",
-    "DatasetRecord",
+    "DatasetUploadRecord",
     "ModelActivationEventRecord",
     "ModelVersionRecord",
     "PredictionRecord",
     "TrainingJobRecord",
+    "TrainingRowRecord",
 ]

@@ -5,6 +5,7 @@ import { api, type StudentProfile } from "../../api/client";
 import { SelectField } from "../../components/SelectField";
 import { ErrorAlert } from "../../components/Status";
 import { DIET, EDUCATION, FAMILY_HISTORY, GENDER, INITIAL_PROFILE, SCALES, SLEEP } from "./questions";
+import { ActualResultForm } from "./ActualResultForm";
 import { RiskResult } from "./RiskResult";
 
 export function AssessmentPage() {
@@ -149,12 +150,15 @@ export function AssessmentPage() {
 
         <div className="stack">
           {prediction.data ? (
-            <RiskResult result={prediction.data} />
+            <>
+              <RiskResult result={prediction.data} />
+              <ActualResultForm key={prediction.data.id} predictionId={prediction.data.id} />
+            </>
           ) : (
             <section className="card stack">
               <h2>¿Cómo funciona?</h2>
               <p>
-                El modelo fue entrenado con respuestas de casi 28 000 estudiantes, siguiendo la metodología
+                El modelo se entrena con respuestas reales de estudiantes, siguiendo la metodología
                 CRISP-ML(Q). Considera factores como la presión académica, el estrés financiero, el sueño y la
                 alimentación.
               </p>

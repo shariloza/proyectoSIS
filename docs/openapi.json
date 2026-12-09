@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API de riesgo de depresión estudiantil",
-    "description": "\nAPI del sistema de **estimación del riesgo de depresión en estudiantes**\n(trabajo final TALLERSISIA).\n\n> ⚠️ El resultado es una estimación estadística con fines académicos. **No es un diagnóstico.**\n\n* **Público:** predicción, métricas del modelo activo y health.\n* **Administración (JWT Bearer):** historial, datasets, re-entrenamiento, activación y rollback.\n\nTodos los errores usan el formato `{\"error\": {\"code\", \"message\", \"details\", \"request_id\"}}`.\n",
+    "description": "\nAPI del sistema de **estimación del riesgo de depresión en estudiantes**\n(trabajo final TALLERSISIA).\n\n> ⚠️ El resultado es una estimación estadística con fines académicos. **No es un diagnóstico.**\n\n* **Público:** predicción, resultado real de una predicción, métricas del modelo activo y health.\n* **Administración (JWT Bearer):** carga de CSV fila por fila, historial, entrenamiento,\n  activación y rollback.\n\nTodos los datos viven en PostgreSQL: las filas de entrenamiento, las predicciones (con el\nresultado de la IA y el real) y los modelos entrenados. La base empieza vacía: el primer\nmodelo se entrena cargando un CSV desde la interfaz.\n\nTodos los errores usan el formato `{\"error\": {\"code\", \"message\", \"details\", \"request_id\"}}`.\n",
     "version": "1.0.0"
   },
   "paths": {
@@ -144,6 +144,105 @@
           },
           "403": {
             "description": "Sin permisos de administrador",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Datos de entrada inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/predictions/{prediction_id}/actual-result": {
+      "put": {
+        "tags": [
+          "Predicciones"
+        ],
+        "summary": "Registrar el resultado real de una predicción",
+        "description": "Guarda el resultado real (0/1) junto al resultado de la IA. Quien hizo la predicción puede registrarlo **una vez** sin cuenta; un administrador puede registrarlo o corregirlo siempre. Las predicciones con resultado real se suman a los datos de entrenamiento.",
+        "operationId": "record_actual_result_api_v1_predictions__prediction_id__actual_result_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "prediction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Prediction Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActualResultIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PredictionHistoryItem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No autenticado o token inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin permisos de administrador",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso no encontrado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicto con el estado actual",
             "content": {
               "application/json": {
                 "schema": {
@@ -473,10 +572,10 @@
     "/api/v1/datasets": {
       "get": {
         "tags": [
-          "Datasets"
+          "Datos de entrenamiento"
         ],
-        "summary": "Listar datasets subidos (admin)",
-        "operationId": "list_datasets_api_v1_datasets_get",
+        "summary": "Historial de cargas (admin)",
+        "operationId": "list_uploads_api_v1_datasets_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -484,10 +583,10 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/DatasetOut"
+                    "$ref": "#/components/schemas/DatasetUploadOut"
                   },
                   "type": "array",
-                  "title": "Response List Datasets Api V1 Datasets Get"
+                  "title": "Response List Uploads Api V1 Datasets Get"
                 }
               }
             }
@@ -521,10 +620,10 @@
       },
       "post": {
         "tags": [
-          "Datasets"
+          "Datos de entrenamiento"
         ],
-        "summary": "Subir un archivo de entrenamiento (admin)",
-        "description": "Acepta un CSV con las columnas del dataset original. Se valida formato, tamaño, columnas, tipos y dominios ANTES de aceptarlo. Se guarda versionado por su SHA-256.",
+        "summary": "Cargar un CSV de entrenamiento (admin)",
+        "description": "Revisa el archivo **fila por fila**. Las filas inválidas y las duplicadas (ya presentes en la base) no se guardan, pero se cuentan. Las nuevas se guardan en la tabla `training_rows`. El archivo no se guarda. Solo se rechaza entero si no es un CSV legible o le faltan columnas. Las columnas excluidas del modelo se ignoran.",
         "operationId": "upload_api_v1_datasets_post",
         "requestBody": {
           "content": {
@@ -542,7 +641,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DatasetOut"
+                  "$ref": "#/components/schemas/DatasetUploadOut"
                 }
               }
             }
@@ -559,16 +658,6 @@
           },
           "403": {
             "description": "Sin permisos de administrador",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicto con el estado actual",
             "content": {
               "application/json": {
                 "schema": {
@@ -615,10 +704,57 @@
         ]
       }
     },
+    "/api/v1/datasets/summary": {
+      "get": {
+        "tags": [
+          "Datos de entrenamiento"
+        ],
+        "summary": "Datos disponibles para entrenar (admin)",
+        "description": "Cuántas filas hay en la base y cuántas son nuevas desde el último modelo.",
+        "operationId": "summary_api_v1_datasets_summary_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingDataSummaryOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No autenticado o token inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sin permisos de administrador",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/training-jobs": {
       "get": {
         "tags": [
-          "Re-entrenamiento"
+          "Entrenamiento"
         ],
         "summary": "Trabajos recientes (admin)",
         "operationId": "recent_api_v1_training_jobs_get",
@@ -666,21 +802,11 @@
       },
       "post": {
         "tags": [
-          "Re-entrenamiento"
+          "Entrenamiento"
         ],
-        "summary": "Solicitar un re-entrenamiento (admin)",
-        "description": "Crea un trabajo asíncrono que procesa el worker. El modelo resultante queda como APPROVED o REJECTED y nunca se activa solo. Solo puede haber un trabajo en curso.",
+        "summary": "Solicitar un entrenamiento (admin)",
+        "description": "Crea un trabajo asíncrono que procesa el worker. Entrena con **todos** los datos de la base: filas cargadas por CSV y predicciones con resultado real. El modelo resultante queda como APPROVED o REJECTED y nunca se activa solo (también el primero). Solo puede haber un trabajo en curso. Requiere al menos 500 filas.",
         "operationId": "enqueue_api_v1_training_jobs_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TrainingJobCreate"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
           "202": {
             "description": "Successful Response",
@@ -712,28 +838,8 @@
               }
             }
           },
-          "404": {
-            "description": "Recurso no encontrado",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
           "409": {
             "description": "Conflicto con el estado actual",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Datos de entrada inválidos",
             "content": {
               "application/json": {
                 "schema": {
@@ -753,9 +859,9 @@
     "/api/v1/training-jobs/{job_id}": {
       "get": {
         "tags": [
-          "Re-entrenamiento"
+          "Entrenamiento"
         ],
-        "summary": "Estado de un re-entrenamiento (admin)",
+        "summary": "Estado de un entrenamiento (admin)",
         "operationId": "get_job_api_v1_training_jobs__job_id__get",
         "security": [
           {
@@ -945,6 +1051,25 @@
   },
   "components": {
     "schemas": {
+      "ActualResultIn": {
+        "properties": {
+          "actual_class": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "title": "Actual Class",
+            "description": "Resultado real: 1 = tiene depresión, 0 = no tiene"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "actual_class"
+        ],
+        "title": "ActualResultIn"
+      },
       "Body_upload_api_v1_datasets_post": {
         "properties": {
           "file": {
@@ -960,7 +1085,7 @@
         ],
         "title": "Body_upload_api_v1_datasets_post"
       },
-      "DatasetOut": {
+      "DatasetUploadOut": {
         "properties": {
           "id": {
             "type": "string",
@@ -971,22 +1096,46 @@
             "type": "string",
             "title": "Original Filename"
           },
-          "sha256": {
+          "rows_received": {
+            "type": "integer",
+            "title": "Rows Received",
+            "description": "Filas que traía el archivo"
+          },
+          "rows_loaded": {
+            "type": "integer",
+            "title": "Rows Loaded",
+            "description": "Filas nuevas guardadas en la base"
+          },
+          "rows_duplicated": {
+            "type": "integer",
+            "title": "Rows Duplicated",
+            "description": "Filas que ya estaban en la base o repetidas"
+          },
+          "rows_invalid": {
+            "type": "integer",
+            "title": "Rows Invalid",
+            "description": "Filas con datos fuera de rango o mal escritos"
+          },
+          "message": {
             "type": "string",
-            "title": "Sha256"
+            "title": "Message",
+            "description": "Resumen listo para mostrar al usuario"
           },
-          "row_count": {
-            "type": "integer",
-            "title": "Row Count"
+          "invalid_rows": {
+            "items": {
+              "$ref": "#/components/schemas/InvalidRowOut"
+            },
+            "type": "array",
+            "title": "Invalid Rows",
+            "description": "Detalle de las primeras 500 filas inválidas"
           },
-          "size_bytes": {
-            "type": "integer",
-            "title": "Size Bytes"
-          },
-          "validation_report": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Validation Report"
+          "ignored_columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Ignored Columns",
+            "description": "Columnas del archivo que se ignoraron y no se guardaron"
           },
           "created_at": {
             "type": "string",
@@ -998,13 +1147,16 @@
         "required": [
           "id",
           "original_filename",
-          "sha256",
-          "row_count",
-          "size_bytes",
-          "validation_report",
+          "rows_received",
+          "rows_loaded",
+          "rows_duplicated",
+          "rows_invalid",
+          "message",
+          "invalid_rows",
+          "ignored_columns",
           "created_at"
         ],
-        "title": "DatasetOut"
+        "title": "DatasetUploadOut"
       },
       "ErrorBody": {
         "properties": {
@@ -1088,6 +1240,28 @@
         ],
         "title": "HealthOut"
       },
+      "InvalidRowOut": {
+        "properties": {
+          "line": {
+            "type": "integer",
+            "title": "Line",
+            "description": "Línea del archivo (la cabecera es la línea 1)"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reasons"
+          }
+        },
+        "type": "object",
+        "required": [
+          "line",
+          "reasons"
+        ],
+        "title": "InvalidRowOut"
+      },
       "JobStatus": {
         "type": "string",
         "enum": [
@@ -1158,6 +1332,11 @@
             "title": "Approved",
             "description": "¿Cumplió todos los criterios de aceptación?"
           },
+          "training_row_count": {
+            "type": "integer",
+            "title": "Training Row Count",
+            "description": "Filas usadas para entrenar"
+          },
           "trained_at": {
             "type": "string",
             "format": "date-time",
@@ -1175,22 +1354,16 @@
             ],
             "title": "Activated At"
           },
-          "dataset_id": {
+          "training_job_id": {
             "type": "string",
             "format": "uuid",
-            "title": "Dataset Id"
-          },
-          "training_job_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "title": "Training Job Id"
+          },
+          "data_summary": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Data Summary",
+            "description": "De dónde salieron las filas (CSV y predicciones), balance de clases y división"
           },
           "hyperparameters": {
             "additionalProperties": true,
@@ -1224,9 +1397,10 @@
             "type": "integer",
             "title": "Random Seed"
           },
-          "artifact_sha256": {
+          "model_sha256": {
             "type": "string",
-            "title": "Artifact Sha256"
+            "title": "Model Sha256",
+            "description": "Huella del modelo serializado guardado en la base"
           }
         },
         "type": "object",
@@ -1238,17 +1412,18 @@
           "roc_auc",
           "f1_macro",
           "approved",
+          "training_row_count",
           "trained_at",
           "activated_at",
-          "dataset_id",
           "training_job_id",
+          "data_summary",
           "hyperparameters",
           "metrics",
           "acceptance",
           "dependencies",
           "preprocessing_version",
           "random_seed",
-          "artifact_sha256"
+          "model_sha256"
         ],
         "title": "ModelDetail"
       },
@@ -1295,6 +1470,11 @@
             "title": "Approved",
             "description": "¿Cumplió todos los criterios de aceptación?"
           },
+          "training_row_count": {
+            "type": "integer",
+            "title": "Training Row Count",
+            "description": "Filas usadas para entrenar"
+          },
           "trained_at": {
             "type": "string",
             "format": "date-time",
@@ -1322,6 +1502,7 @@
           "roc_auc",
           "f1_macro",
           "approved",
+          "training_row_count",
           "trained_at",
           "activated_at"
         ],
@@ -1341,7 +1522,32 @@
           },
           "prediction": {
             "type": "integer",
-            "title": "Prediction"
+            "title": "Prediction",
+            "description": "Resultado de la IA"
+          },
+          "actual_class": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Class",
+            "description": "Resultado real ingresado por una persona"
+          },
+          "actual_recorded_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Recorded At"
           },
           "probability": {
             "type": "number",
@@ -1370,6 +1576,8 @@
           "id",
           "input",
           "prediction",
+          "actual_class",
+          "actual_recorded_at",
           "probability",
           "risk_band",
           "model_version",
@@ -1621,19 +1829,67 @@
         ],
         "title": "TokenOut"
       },
-      "TrainingJobCreate": {
+      "TrainingDataSummaryOut": {
         "properties": {
-          "dataset_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Dataset Id"
+          "uploaded_rows": {
+            "type": "integer",
+            "title": "Uploaded Rows",
+            "description": "Filas cargadas desde CSV"
+          },
+          "labeled_predictions": {
+            "type": "integer",
+            "title": "Labeled Predictions",
+            "description": "Predicciones con resultado real"
+          },
+          "available_rows": {
+            "type": "integer",
+            "title": "Available Rows",
+            "description": "Total disponible para entrenar"
+          },
+          "minimum_rows": {
+            "type": "integer",
+            "title": "Minimum Rows",
+            "description": "Mínimo de filas para poder entrenar"
+          },
+          "last_model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Model Version"
+          },
+          "last_model_rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Model Rows",
+            "description": "Filas que usó el último modelo entrenado"
+          },
+          "new_rows_since_last_model": {
+            "type": "integer",
+            "title": "New Rows Since Last Model"
           }
         },
         "type": "object",
         "required": [
-          "dataset_id"
+          "uploaded_rows",
+          "labeled_predictions",
+          "available_rows",
+          "minimum_rows",
+          "last_model_version",
+          "last_model_rows",
+          "new_rows_since_last_model"
         ],
-        "title": "TrainingJobCreate"
+        "title": "TrainingDataSummaryOut"
       },
       "TrainingJobOut": {
         "properties": {
@@ -1641,11 +1897,6 @@
             "type": "string",
             "format": "uuid",
             "title": "Id"
-          },
-          "dataset_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Dataset Id"
           },
           "status": {
             "$ref": "#/components/schemas/JobStatus"
@@ -1708,7 +1959,6 @@
         "type": "object",
         "required": [
           "id",
-          "dataset_id",
           "status",
           "attempts",
           "error_message",

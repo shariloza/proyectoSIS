@@ -1,0 +1,23 @@
+# Configuración de Qodo Merge (revisión de PR con IA).
+# Qodo lee este archivo de la rama por defecto del repositorio.
+
+[config]
+response_language = "es-ES"
+
+[pr_reviewer]
+extra_instructions = """
+Responde en español. Es un proyecto académico: una API FastAPI con PostgreSQL, un worker de
+entrenamiento con scikit-learn y un cliente React con TypeScript. Prioriza:
+- Seguridad: autenticación JWT, validación de entradas y que no se filtren secretos.
+- Ética: la columna de pensamientos suicidas nunca se usa ni se guarda, y toda salida dirigida
+  al usuario lleva el aviso de que no es un diagnóstico.
+- Integridad de datos: la carga del CSV se valida fila por fila y no debe duplicar filas.
+- Migraciones de Alembic reversibles y pruebas para cada cambio de comportamiento.
+Código e identificadores en inglés; documentación y textos de la interfaz en español.
+"""
+
+[pr_description]
+extra_instructions = "Escribe la descripción en español."
+
+[pr_code_suggestions]
+extra_instructions = "Escribe las sugerencias en español."

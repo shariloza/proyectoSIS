@@ -1,32 +1,74 @@
 // Diagrama entidad-relación de la base de datos (formato DBML).
 // Para verlo: copiar este archivo en https://dbdiagram.io y exportarlo como PNG o PDF.
+// Todo vive en PostgreSQL: no hay archivos en disco (ni CSV ni modelos).
+
+TableGroup "Login" [color: #3D1E6D] {
+  admin_users
+}
+
+TableGroup "Datos de entrenamiento" [color: #0A7D2C] {
+  dataset_uploads
+  training_rows
+}
+
+TableGroup "Modelos de IA" [color: #2A78D6] {
+  training_jobs
+  model_versions
+  model_activation_events
+}
+
+TableGroup "Predicciones" [color: #C2362F] {
+  predictions
+}
 
 Table admin_users [headercolor: #3D1E6D] {
   id uuid [pk, default: `gen_random_uuid()`]
   email varchar(254) [unique, not null]
-  password_hash varchar(255) [not null, note: 'Argon2']
+  password_hash varchar(255) [not null, note: 'Argon2: nunca se guarda la contraseña']
   role varchar(20) [not null, note: 'admin']
   is_active boolean [not null, default: true]
   created_at timestamptz [not null, default: `now()`]
-  Note: 'Administradores del sistema'
+  Note: 'LOGIN. Administradores que pueden cargar datos, entrenar y activar modelos.'
 }
 
-Table datasets [headercolor: #6A3FB5] {
+Table dataset_uploads [headercolor: #0A7D2C] {
   id uuid [pk, default: `gen_random_uuid()`]
   original_filename varchar(255) [not null]
-  storage_path varchar(512) [unique, not null]
-  sha256 varchar(64) [unique, not null]
-  row_count integer [not null, note: '> 0']
-  size_bytes bigint [not null, note: '> 0']
-  validation_report jsonb [not null]
-  uploaded_by uuid [note: 'NULL = dataset inicial']
+  file_sha256 varchar(64) [not null, note: 'Huella del archivo (solo informativa)']
+  size_bytes bigint [not null]
+  rows_received integer [not null, note: 'Filas que traía el CSV']
+  rows_loaded integer [not null, note: 'Filas nuevas guardadas en training_rows']
+  rows_duplicated integer [not null, note: 'Ya estaban en la base o repetidas en el archivo']
+  rows_invalid integer [not null, note: 'Fuera de rango o mal escritas']
+  invalid_rows jsonb [not null, note: 'Línea y motivo de cada fila inválida']
+  ignored_columns jsonb [not null, note: 'Columnas del CSV que no se guardan (p. ej. pensamientos suicidas)']
+  uploaded_by uuid [not null]
   created_at timestamptz [not null, default: `now()`]
-  Note: 'Archivos de entrenamiento subidos'
+  Note: 'HISTORIAL DE CARGAS. Una fila por cada CSV cargado desde la interfaz. rows_received = rows_loaded + rows_duplicated + rows_invalid. El archivo no se guarda.'
 }
 
-Table training_jobs [headercolor: #9A6FD6] {
+Table training_rows [headercolor: #0A7D2C] {
+  id bigserial [pk]
+  upload_id uuid [not null, note: 'Carga en la que llegó']
+  gender varchar(10) [not null]
+  age float
+  grade_point_average float
+  academic_pressure float
+  study_satisfaction float
+  work_study_hours float
+  financial_stress float [note: 'Vacío = se imputa con la mediana al entrenar']
+  sleep_duration varchar(20) [not null]
+  dietary_habits varchar(10) [not null]
+  education_level varchar(15) [not null]
+  family_history varchar(3) [not null]
+  depression smallint [not null, note: 'Resultado real: 1 = con depresión, 0 = sin']
+  row_hash varchar(64) [unique, not null, note: 'Huella de las 11 variables + resultado: evita duplicados']
+  created_at timestamptz [not null, default: `now()`]
+  Note: 'DATOS DE ENTRENAMIENTO. Un estudiante por fila, con las 11 variables del modelo y su resultado.'
+}
+
+Table training_jobs [headercolor: #2A78D6] {
   id uuid [pk, default: `gen_random_uuid()`]
-  dataset_id uuid [not null]
   requested_by uuid [not null]
   status varchar(20) [not null, default: 'PENDING', note: 'PENDING | RUNNING | SUCCEEDED | FAILED | TIMED_OUT']
   attempts smallint [not null, default: 0, note: '0 a 3']
@@ -35,57 +77,61 @@ Table training_jobs [headercolor: #9A6FD6] {
   started_at timestamptz
   heartbeat_at timestamptz
   finished_at timestamptz
-  Note: 'Re-entrenamientos procesados por el worker. Solo uno puede estar en RUNNING.'
+  Note: 'COLA DE ENTRENAMIENTOS. Los procesa el worker con todos los datos de la base. Solo uno en RUNNING.'
 }
 
-Table model_versions [headercolor: #4B2A8A] {
+Table model_versions [headercolor: #2A78D6] {
   id uuid [pk, default: `gen_random_uuid()`]
   version varchar(20) [unique, not null, note: 'v1, v2...']
-  dataset_id uuid [not null]
-  training_job_id uuid [unique, note: 'NULL = modelo inicial']
+  training_job_id uuid [unique, not null]
+  training_row_count integer [not null, note: 'Filas usadas para entrenar']
+  data_summary jsonb [not null, note: 'Filas de CSV y de predicciones, balance de clases, división 70/15/15']
   algorithm varchar(100) [not null]
   hyperparameters jsonb [not null]
-  metrics jsonb [not null]
-  acceptance_report jsonb [not null]
-  dependencies jsonb [not null]
+  metrics jsonb [not null, note: 'ROC-AUC, F1, recall, matriz de confusión...']
+  acceptance_report jsonb [not null, note: 'Criterios C1 a C9']
+  dependencies jsonb [not null, note: 'Versiones de Python y librerías']
   preprocessing_version varchar(20) [not null]
   random_seed integer [not null]
-  artifact_path varchar(512) [unique, not null]
-  artifact_sha256 varchar(64) [not null]
-  status varchar(20) [not null, note: 'CANDIDATE | APPROVED | REJECTED | ACTIVE | RETIRED']
+  serialized_model bytea [not null, note: 'EL MODELO ENTRENADO (Pipeline de scikit-learn serializado)']
+  model_sha256 varchar(64) [not null, note: 'Huella del modelo: detecta alteraciones']
+  status varchar(20) [not null, note: 'APPROVED | REJECTED | ACTIVE | RETIRED']
   trained_at timestamptz [not null]
   activated_at timestamptz
-  Note: 'Versiones inmutables del modelo de IA. Solo una puede estar en ACTIVE.'
+  Note: 'MODELOS ENTRENADOS. Versiones inmutables, con el modelo guardado dentro. Solo una ACTIVE.'
 }
 
-Table model_activation_events [headercolor: #8E44AD] {
+Table model_activation_events [headercolor: #2A78D6] {
   id bigserial [pk]
   model_version_id uuid [not null]
   previous_model_version_id uuid
   performed_by uuid [not null]
   action varchar(20) [not null, note: 'ACTIVATE | ROLLBACK']
   created_at timestamptz [not null, default: `now()`]
-  Note: 'Historial de activaciones y rollbacks'
+  Note: 'AUDITORÍA. Quién activó qué modelo y cuándo (permite el rollback).'
 }
 
-Table predictions [headercolor: #B07CD8] {
+Table predictions [headercolor: #C2362F] {
   id uuid [pk, default: `gen_random_uuid()`]
   model_version_id uuid [not null]
-  input_features jsonb [not null, note: 'Sin datos identificables']
-  predicted_class smallint [not null, note: '0 o 1']
+  input_features jsonb [not null, note: 'Las 11 respuestas, sin datos identificables']
+  predicted_class smallint [not null, note: 'RESULTADO DE LA IA: 0 o 1']
   probability numeric(5,4) [not null, note: '0 a 1']
   risk_band varchar(10) [not null, note: 'LOW | MODERATE | HIGH']
-  latency_milliseconds integer [not null, note: '>= 0']
+  latency_milliseconds integer [not null]
+  actual_class smallint [note: 'RESULTADO REAL: 0 o 1, lo ingresa una persona']
+  actual_recorded_at timestamptz
+  actual_recorded_by uuid [note: 'NULL = lo ingresó quien hizo la predicción']
   created_at timestamptz [not null, default: `now()`]
-  Note: 'Historial de predicciones'
+  Note: 'PREDICCIONES. Cada una con el resultado de la IA y el real. Las que tienen resultado real también se usan para entrenar.'
 }
 
-Ref: datasets.uploaded_by > admin_users.id
+Ref: dataset_uploads.uploaded_by > admin_users.id
+Ref: training_rows.upload_id > dataset_uploads.id
 Ref: training_jobs.requested_by > admin_users.id
-Ref: model_activation_events.performed_by > admin_users.id
-Ref: training_jobs.dataset_id > datasets.id
-Ref: model_versions.dataset_id > datasets.id
 Ref: model_versions.training_job_id - training_jobs.id
+Ref: model_activation_events.performed_by > admin_users.id
 Ref: model_activation_events.model_version_id > model_versions.id
 Ref: model_activation_events.previous_model_version_id > model_versions.id
 Ref: predictions.model_version_id > model_versions.id
+Ref: predictions.actual_recorded_by > admin_users.id

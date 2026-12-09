@@ -1,25 +1,31 @@
-"""App real contra su propia base PostgreSQL temporal, con un modelo pequeño ya activo."""
+"""App real contra su propia base PostgreSQL temporal.
+
+El modelo v1 se crea con el mismo camino que usa el sistema: se carga un CSV, se pide un
+entrenamiento, el worker lo procesa y el administrador lo activa.
+"""
 
 from collections.abc import Iterator
-from pathlib import Path
+from functools import lru_cache
 from typing import Any
 
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 from sklearn.linear_model import LogisticRegression
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.api.dependencies import AppState
 from app.config import Settings, get_settings
-from app.machine_learning.artifact import save_model
-from app.machine_learning.dataset import prepare
-from app.machine_learning.training import Candidate, default_candidates, train
+from app.machine_learning.dataset import check_rows
+from app.machine_learning.training import Candidate, default_candidates
 from app.main import build_state, create_app
 from app.modules.auth.application.service import AuthService
 from app.modules.auth.infrastructure.records import AdminUserRecord
 from app.modules.datasets.application.service import DatasetService
 from app.modules.model_registry.application.service import ModelRegistryService
+from app.modules.model_registry.infrastructure.records import ModelVersionRecord
+from app.modules.training.application.service import TrainingService
+from app.modules.training.application.worker import TrainingWorker
 from app.shared.rate_limit import RateLimiter
 from tests.conftest import CreateDatabase, run_migrations
 from tests.machine_learning.conftest import DATASET_PATH
@@ -27,6 +33,7 @@ from tests.machine_learning.conftest import DATASET_PATH
 ADMIN_EMAIL = "admin@test.local"
 ADMIN_PASSWORD = "test-admin-password"
 SAMPLE_ROWS = 1500
+SAMPLE_SEED = 11
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 VALID_PROFILE: dict[str, Any] = {
@@ -44,34 +51,37 @@ VALID_PROFILE: dict[str, Any] = {
 }
 
 
-@pytest.fixture(scope="session")
-def sample_csv(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    path = tmp_path_factory.mktemp("data") / "sample.csv"
-    pd.read_csv(DATASET_PATH).sample(n=SAMPLE_ROWS, random_state=11).to_csv(path, index=False)
-    return path
+@lru_cache(maxsize=1)
+def full_dataset() -> pd.DataFrame:
+    return pd.read_csv(DATASET_PATH)
 
 
-@pytest.fixture(scope="session")
-def settings(create_database: CreateDatabase, tmp_path_factory: pytest.TempPathFactory) -> Settings:
-    engine = create_database()
-    run_migrations(engine, "upgrade", "head")
-    return get_settings().model_copy(
-        update={
-            "postgres_db": engine.url.database,
-            "artifacts_directory": tmp_path_factory.mktemp("artifacts"),
-            "admin_email": ADMIN_EMAIL,
-            "cors_origins": ["http://localhost:5173"],
-        }
-    )
+def to_csv(rows: pd.DataFrame) -> bytes:
+    return rows.to_csv(index=False).encode()
 
 
-@pytest.fixture(scope="session")
-def state(settings: Settings, sample_csv: Path) -> AppState:
-    state = build_state(settings)
-    state.prediction_limiter = RateLimiter(max_requests=10_000, window_seconds=60)
-    state.login_limiter = RateLimiter(max_requests=10_000, window_seconds=60)
-    _seed(state, sample_csv)
-    return state
+def sample_csv_bytes(rows: int, seed: int) -> bytes:
+    """Muestra real del dataset. Mismo `seed` = mismas filas (útil para probar duplicados)."""
+    return to_csv(full_dataset().sample(n=rows, random_state=seed))
+
+
+def _only_valid(rows: pd.DataFrame) -> pd.DataFrame:
+    rows = rows.reset_index(drop=True)
+    invalid_positions = {row.line - 2 for row in check_rows(rows).invalid}
+    return rows.drop(index=list(invalid_positions)).reset_index(drop=True)
+
+
+def initial_rows() -> pd.DataFrame:
+    """Filas válidas de la carga inicial: ya están en la base, así que son duplicadas."""
+    return _only_valid(full_dataset().sample(n=SAMPLE_ROWS, random_state=SAMPLE_SEED))
+
+
+def unused_rows(start: int, count: int) -> pd.DataFrame:
+    """Filas válidas que todavía no están en la base. Cada test usa un tramo distinto."""
+    dataset = full_dataset()
+    initial_ids = dataset.sample(n=SAMPLE_ROWS, random_state=SAMPLE_SEED)["id"]
+    pool = _only_valid(dataset[~dataset["id"].isin(initial_ids)])
+    return pool.iloc[start : start + count].reset_index(drop=True)
 
 
 def fast_candidates() -> list[Candidate]:
@@ -81,28 +91,60 @@ def fast_candidates() -> list[Candidate]:
     ]
 
 
-def _seed(state: AppState, sample_csv: Path) -> None:
-    """Admin + dataset semilla + modelo v1 activo."""
+def make_worker(state: AppState, timeout_seconds: int = 300) -> TrainingWorker:
+    return TrainingWorker(state.sessions, timeout_seconds, candidates=fast_candidates())
+
+
+def new_state(create_database: CreateDatabase) -> AppState:
+    """Base recién migrada, solo con el administrador: como el sistema recién instalado."""
+    engine = create_database()
+    run_migrations(engine, "upgrade", "head")
+    settings: Settings = get_settings().model_copy(
+        update={
+            "postgres_db": engine.url.database,
+            "admin_email": ADMIN_EMAIL,
+            "cors_origins": ["http://localhost:5173"],
+        }
+    )
+    state = build_state(settings)
+    state.prediction_limiter = RateLimiter(max_requests=10_000, window_seconds=60)
+    state.login_limiter = RateLimiter(max_requests=10_000, window_seconds=60)
     with state.sessions.begin() as session:
         AuthService(session, state.hasher, state.tokens).ensure_admin(ADMIN_EMAIL, ADMIN_PASSWORD)
+    return state
+
+
+def admin_id(state: AppState) -> Any:
+    with state.sessions() as session:
+        return session.scalars(select(AdminUserRecord.id)).one()
+
+
+def train_and_activate_first_model(state: AppState) -> None:
+    """Carga un CSV, entrena con el worker real y activa el resultado como v1."""
+    admin = admin_id(state)
     with state.sessions.begin() as session:
-        dataset = DatasetService(
-            session, state.settings.artifacts_directory, MAX_UPLOAD_BYTES
-        ).upload("seed.csv", "text/csv", sample_csv.read_bytes(), None)
-        prepared = prepare(pd.read_csv(sample_csv))
-        metadata = save_model(
-            train(prepared.features, prepared.target, fast_candidates()),
-            models_directory=state.settings.artifacts_directory / "models",
-            version_name="v1",
-            dataset_path=sample_csv,
-            preparation=prepared.report,
+        DatasetService(session, MAX_UPLOAD_BYTES).upload(
+            "inicial.csv", "text/csv", sample_csv_bytes(SAMPLE_ROWS, SAMPLE_SEED), admin
         )
-        registry = ModelRegistryService(session)
-        model = registry.register(
-            metadata | {"status": "APPROVED"}, dataset_id=dataset.id, training_job_id=None
-        )
-        admin = session.scalars(select(AdminUserRecord)).one()
-        registry.activate(model.id, performed_by=admin.id)
+        TrainingService(session).enqueue(admin)
+    assert make_worker(state).run_once() is True
+    with state.sessions.begin() as session:
+        # Se fuerza APPROVED: con pocos datos el modelo rápido podría no cumplir los criterios.
+        session.execute(update(ModelVersionRecord).values(status="APPROVED"))
+        model = session.scalars(select(ModelVersionRecord)).one()
+        ModelRegistryService(session).activate(model.id, performed_by=admin)
+
+
+@pytest.fixture(scope="session")
+def state(create_database: CreateDatabase) -> AppState:
+    state = new_state(create_database)
+    train_and_activate_first_model(state)
+    return state
+
+
+@pytest.fixture(scope="session")
+def settings(state: AppState) -> Settings:
+    return state.settings
 
 
 @pytest.fixture(scope="session")
@@ -111,10 +153,14 @@ def client(state: AppState) -> Iterator[TestClient]:
         yield test_client
 
 
-@pytest.fixture(scope="session")
-def admin_headers(client: TestClient) -> dict[str, str]:
+def login(client: TestClient) -> dict[str, str]:
     response = client.post(
         "/api/v1/auth/login", json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD}
     )
     assert response.status_code == 200, response.text
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+@pytest.fixture(scope="session")
+def admin_headers(client: TestClient) -> dict[str, str]:
+    return login(client)

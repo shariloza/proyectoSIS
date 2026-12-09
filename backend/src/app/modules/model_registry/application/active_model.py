@@ -2,7 +2,6 @@
 
 import uuid
 from dataclasses import dataclass
-from pathlib import Path
 from threading import Lock
 
 from sklearn.pipeline import Pipeline
@@ -20,19 +19,17 @@ class LoadedModel:
 
 
 class ActiveModelProvider:
-    def __init__(self, artifacts_directory: Path) -> None:
-        self._artifacts_directory = artifacts_directory
+    def __init__(self) -> None:
         self._loaded: LoadedModel | None = None
         self._lock = Lock()
 
     def get(self, active: ModelVersionRecord) -> LoadedModel:
+        """Devuelve el modelo activo. Solo lo lee de la base cuando cambia de versión."""
         with self._lock:
             if self._loaded is None or self._loaded.id != active.id:
                 try:
                     pipeline = load_model(
-                        self._artifacts_directory / active.artifact_path,
-                        active.artifact_sha256,
-                        active.dependencies,
+                        active.serialized_model, active.model_sha256, active.dependencies
                     )
                 except ArtifactError as error:
                     raise ServiceUnavailableError(

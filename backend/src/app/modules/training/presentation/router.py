@@ -13,16 +13,11 @@ from app.modules.training.application.service import TrainingService
 from app.modules.training.domain.job_status import JobStatus
 from app.modules.training.infrastructure.records import TrainingJobRecord
 
-router = APIRouter(prefix="/training-jobs", tags=["Re-entrenamiento"])
-
-
-class TrainingJobCreate(BaseModel):
-    dataset_id: uuid.UUID
+router = APIRouter(prefix="/training-jobs", tags=["Entrenamiento"])
 
 
 class TrainingJobOut(BaseModel):
     id: uuid.UUID
-    dataset_id: uuid.UUID
     status: JobStatus
     attempts: int
     error_message: str | None
@@ -35,7 +30,6 @@ class TrainingJobOut(BaseModel):
     def of(cls, job: TrainingJobRecord, model: ModelVersionRecord | None) -> "TrainingJobOut":
         return cls(
             id=job.id,
-            dataset_id=job.dataset_id,
             status=JobStatus(job.status),
             attempts=job.attempts,
             error_message=job.error_message,
@@ -52,16 +46,18 @@ Service = Annotated[TrainingService, Depends(training_service)]
 @router.post(
     "",
     status_code=status.HTTP_202_ACCEPTED,
-    summary="Solicitar un re-entrenamiento (admin)",
+    summary="Solicitar un entrenamiento (admin)",
     description=(
-        "Crea un trabajo asíncrono que procesa el worker. El modelo resultante queda como "
-        "APPROVED o REJECTED y nunca se activa solo. Solo puede haber un trabajo en curso."
+        "Crea un trabajo asíncrono que procesa el worker. Entrena con **todos** los datos de "
+        "la base: filas cargadas por CSV y predicciones con resultado real. El modelo "
+        "resultante queda como APPROVED o REJECTED y nunca se activa solo (también el primero). "
+        "Solo puede haber un trabajo en curso. Requiere al menos 500 filas."
     ),
     response_model=TrainingJobOut,
-    responses=documented_errors(401, 403, 404, 409, 422),
+    responses=documented_errors(401, 403, 409),
 )
-def enqueue(body: TrainingJobCreate, admin: Admin, service: Service) -> TrainingJobOut:
-    return TrainingJobOut.of(service.enqueue(body.dataset_id, admin.id), None)
+def enqueue(admin: Admin, service: Service) -> TrainingJobOut:
+    return TrainingJobOut.of(service.enqueue(admin.id), None)
 
 
 @router.get(
@@ -76,7 +72,7 @@ def recent(_: Admin, service: Service) -> list[TrainingJobOut]:
 
 @router.get(
     "/{job_id}",
-    summary="Estado de un re-entrenamiento (admin)",
+    summary="Estado de un entrenamiento (admin)",
     response_model=TrainingJobOut,
     responses=documented_errors(401, 403, 404),
 )
