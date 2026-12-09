@@ -1,9 +1,12 @@
 """Ciclo completo: cargar datos → re-entrenar (worker real) → activar → rollback."""
 
+import time
 import uuid
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import LogisticRegression
 from sqlalchemy import update
 
@@ -120,12 +123,24 @@ def test_failed_training_keeps_active_model(
     assert client.get("/api/v1/health/ready").status_code == 200
 
 
+class SlowClassifier(DummyClassifier):  # type: ignore[misc]
+    """Tarda mucho más que el límite del test, sin depender de la velocidad de la máquina."""
+
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> "SlowClassifier":  # noqa: N803
+        time.sleep(30)
+        super().fit(X, y, sample_weight)
+        return self
+
+
 def test_training_timeout_is_enforced(
     client: TestClient, admin_headers: dict[str, str], state: AppState
 ) -> None:
     job_id = client.post(JOBS, headers=admin_headers).json()["id"]
+    slow = Candidate("SlowClassifier", SlowClassifier(strategy="prior"), {})
 
-    make_worker(state, timeout_seconds=1).run_once()
+    started = time.monotonic()
+    TrainingWorker(state.sessions, 1, candidates=[slow]).run_once()
+    assert time.monotonic() - started < 20  # el worker corta el proceso, no espera a que termine
 
     job = client.get(f"{JOBS}/{job_id}", headers=admin_headers).json()
     assert job["status"] == "TIMED_OUT"
