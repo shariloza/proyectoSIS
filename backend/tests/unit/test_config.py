@@ -22,7 +22,6 @@ VALID_ENV = {
     "ADMIN_EMAIL": "admin@example.com",
     "ADMIN_PASSWORD": "a-strong-password",
     "CORS_ORIGINS": '["http://localhost:5173"]',
-    "ARTIFACTS_DIRECTORY": "./artifacts",
     "MAX_UPLOAD_MEGABYTES": "10",
     "TRAINING_TIMEOUT_SECONDS": "900",
 }

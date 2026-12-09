@@ -29,8 +29,9 @@ docker compose up -d --build
 docker compose ps          # db, api, worker y web deben figurar como "healthy"
 ```
 
-El primer arranque aplica las migraciones, crea el administrador (`ADMIN_EMAIL` / `ADMIN_PASSWORD`
-del `.env`) y entrena el modelo inicial v1 (tarda 1-3 minutos). Después:
+El arranque aplica las migraciones y crea el administrador (`ADMIN_EMAIL` / `ADMIN_PASSWORD` del
+`.env`). **La base empieza vacía**: entra como administrador, carga el CSV en *Datos*, entrena en
+*Entrenamiento* y activa el modelo. Después:
 
 | Qué | URL |
 |---|---|
@@ -46,7 +47,7 @@ docker compose up -d db
 cd backend
 uv sync
 uv run alembic upgrade head
-uv run python -m app.bootstrap --seed-dataset ../data/raw/student_depression_dataset.csv
+uv run python -m app.bootstrap
 uv run uvicorn app.main:production_app --factory --reload     # API
 uv run python -m app.worker                                    # worker (otra terminal)
 ```
@@ -84,7 +85,7 @@ backend/
     main.py | worker.py | bootstrap.py   # puntos de entrada
     config.py              # configuración validada al iniciar (fail fast)
     api/                   # dependencias HTTP y formato único de errores
-    ml/                    # contrato del dataset, preparación, entrenamiento, evaluación, artefactos
+    machine_learning/      # contrato del dataset, revisión fila por fila, entrenamiento, evaluación
     modules/<módulo>/      # auth, prediction, model_registry, datasets, training, health
       domain/ application/ infrastructure/ presentation/
     shared/                # base de datos, errores, logs, rate limiting
@@ -96,7 +97,7 @@ frontend/
   src/features/            # assessment, metrics, auth, history, datasets, training
   src/components/          # layout y componentes reutilizables
   nginx.conf               # sirve la SPA y hace de proxy a la API
-data/raw/                  # dataset semilla
+data/raw/                  # dataset de Kaggle (se carga desde la interfaz)
 docs/                      # análisis, base de ingeniería, OpenAPI y figuras
 ```
 

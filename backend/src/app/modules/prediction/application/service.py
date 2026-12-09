@@ -1,5 +1,6 @@
 import time
 import uuid
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -14,7 +15,7 @@ from app.modules.model_registry.application.service import ModelRegistryService
 from app.modules.model_registry.infrastructure.records import ModelVersionRecord
 from app.modules.prediction.domain.risk_band import band_for
 from app.modules.prediction.infrastructure.records import PredictionRecord
-from app.shared.errors import ServiceUnavailableError
+from app.shared.errors import ConflictError, NotFoundError, ServiceUnavailableError
 
 
 class PredictionService:
@@ -26,7 +27,10 @@ class PredictionService:
         """Predice con el modelo ACTIVO y guarda la predicción en el historial."""
         active = ModelRegistryService(self._session).get_active()
         if active is None:
-            raise ServiceUnavailableError("No hay un modelo activo para predecir.")
+            raise ServiceUnavailableError(
+                "Todavía no hay un modelo activo. Un administrador debe cargar un CSV, "
+                "entrenar y activar el primer modelo."
+            )
         model = self._models.get(active)
 
         start = time.perf_counter()
@@ -46,6 +50,34 @@ class PredictionService:
         self._session.flush()
         self._session.refresh(record)
         return record, model.version
+
+    def record_actual_result(
+        self, prediction_id: uuid.UUID, actual_class: int, recorded_by: uuid.UUID | None
+    ) -> tuple[PredictionRecord, str]:
+        """Guarda el resultado real (0/1) de una predicción.
+
+        Quien pidió la predicción (sin cuenta) puede registrarlo una sola vez; un
+        administrador (`recorded_by`) puede registrarlo o corregirlo cuando quiera.
+        """
+        row = self._session.execute(
+            select(PredictionRecord, ModelVersionRecord.version)
+            .join(ModelVersionRecord, PredictionRecord.model_version_id == ModelVersionRecord.id)
+            .where(PredictionRecord.id == prediction_id)
+            .with_for_update(of=PredictionRecord)
+        ).one_or_none()
+        if row is None:
+            raise NotFoundError("Predicción no encontrada.")
+        record, version = row
+        if recorded_by is None and record.actual_class is not None:
+            raise ConflictError(
+                "El resultado real de esta predicción ya fue registrado. "
+                "Solo un administrador puede corregirlo."
+            )
+        record.actual_class = actual_class
+        record.actual_recorded_at = datetime.now(UTC)
+        record.actual_recorded_by = recorded_by
+        self._session.flush()
+        return record, version
 
     def history(
         self, page: int, size: int, model_version_id: uuid.UUID | None

@@ -48,13 +48,26 @@ Definido en un único lugar: [backend/src/app/machine_learning/schema.py](../bac
 | `Financial Stress` nulo (3) | Imputado con la mediana **dentro del Pipeline** | Sin leakage: la mediana se calcula solo con train |
 | Edades de 40 a 59 (19) | Conservadas | Valores posibles; la API valida 18–60 |
 
-Resultado real: 27 901 filas → **27 857 utilizables** (44 descartadas), con el detalle por motivo
-en el `validation_report` del dataset.
+Resultado real: 27 901 filas → **27 857 utilizables** (44 inválidas). El detalle de cada fila
+inválida (línea y motivo) queda en `dataset_uploads.invalid_rows`.
 
 ## Datasets subidos por administración
 
-- Mismas columnas que el original; las columnas extra se ignoran y se reportan las excluidas.
-- Se rechaza si falta una columna, si el objetivo no es 0/1 o tiene vacíos, si una columna numérica
-  no lo es, si tiene menos de 500 filas o si más del 5 % de las filas cae fuera de dominio.
-- Se guarda como `artifacts/datasets/<sha256>.csv`, inmutable. Un archivo idéntico se rechaza (409).
-- Se registra en la tabla `datasets` con su hash, filas, tamaño y reporte de validación.
+**Carga (revisión fila por fila).** Cada CSV se revisa al subirlo desde *Datos*:
+
+- El archivo **entero** solo se rechaza si no es un CSV legible, no tiene filas, le faltan
+  columnas o supera el tamaño máximo. Las columnas extra se ignoran y se informan.
+- Cada **fila** inválida (número mal escrito, valor fuera de rango, categoría no permitida,
+  resultado distinto de 0/1) no se guarda. Se cuenta y se informa con su **línea física** en el
+  archivo y su motivo.
+- Cada fila válida se identifica por la huella SHA-256 de las 11 variables y el resultado (el
+  cero con signo, `-0`, cuenta igual que `0`). Si la huella ya está en la base, la fila es
+  **duplicada**: no se guarda, pero se cuenta.
+- Las filas nuevas se guardan en la tabla `training_rows` de **PostgreSQL**. El archivo CSV
+  **no se conserva**: solo queda su SHA-256, su tamaño y el conteo en `dataset_uploads`.
+
+**Listo para entrenar (es otra revisión).** Que una carga sea aceptada no significa que alcance
+para entrenar. Al encolar, la API exige al menos **500 filas** disponibles (filas cargadas más
+predicciones con resultado real); si no, responde 409. Al empezar, el worker junta ambas fuentes,
+quita duplicados y vuelve a exigir 500 filas y **las dos clases**; si no, el trabajo queda FAILED
+con el motivo.

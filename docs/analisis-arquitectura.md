@@ -83,6 +83,13 @@ Multi-tenancy, registro de estudiantes, notificaciones, explicabilidad por predi
 
 ## 3. Arquitectura propuesta
 
+> **Nota histórica.** Esta sección es la propuesta aprobada en la Fase 1 y se conserva tal
+> cual. Después, por las correcciones del profesor, cambió el almacenamiento: ya no existe el
+> volumen `artifacts` ni la tabla `datasets`. Las filas de cada CSV se guardan en
+> `training_rows`, el modelo serializado en `model_versions` y el resultado real en
+> `predictions`, todo en PostgreSQL. El sistema actual está en [arquitectura.md](arquitectura.md)
+> y [base-de-datos.md](base-de-datos.md).
+
 ### 3.1 Decisión: **monolito modular + worker separado (híbrida ligera)**
 - **Un solo backend en Python** con módulos por dominio. Entrenamiento e inferencia comparten el mismo código de preprocesamiento (DRY y sin *training/serving skew*).
 - **Dos procesos del mismo código:** `api` (FastAPI/uvicorn) y `worker` (bucle que toma trabajos de la tabla `training_jobs`). Así un entrenamiento pesado no bloquea las peticiones HTTP y, si el worker se cae, la API sigue sirviendo el modelo activo.

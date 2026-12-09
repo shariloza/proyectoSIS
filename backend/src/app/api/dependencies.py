@@ -13,6 +13,7 @@ from app.modules.auth.application.service import AuthService
 from app.modules.auth.domain.role import Principal, Role
 from app.modules.auth.infrastructure.security import PasswordHasher, TokenService
 from app.modules.datasets.application.service import DatasetService
+from app.modules.datasets.application.training_data import TrainingDataService
 from app.modules.model_registry.application.active_model import ActiveModelProvider
 from app.modules.model_registry.application.service import ModelRegistryService
 from app.modules.prediction.application.service import PredictionService
@@ -54,8 +55,11 @@ def auth_service(state: State, session: DbSession) -> AuthService:
 
 
 def dataset_service(state: State, session: DbSession) -> DatasetService:
-    max_bytes = state.settings.max_upload_megabytes * 1024 * 1024
-    return DatasetService(session, state.settings.artifacts_directory, max_bytes)
+    return DatasetService(session, max_bytes=state.settings.max_upload_megabytes * 1024 * 1024)
+
+
+def training_data_service(session: DbSession) -> TrainingDataService:
+    return TrainingDataService(session)
 
 
 def registry_service(session: DbSession) -> ModelRegistryService:
@@ -66,10 +70,8 @@ def prediction_service(state: State, session: DbSession) -> PredictionService:
     return PredictionService(session, state.models)
 
 
-def training_service(
-    session: DbSession, datasets: Annotated[DatasetService, Depends(dataset_service)]
-) -> TrainingService:
-    return TrainingService(session, datasets)
+def training_service(session: DbSession) -> TrainingService:
+    return TrainingService(session)
 
 
 _bearer = HTTPBearer(auto_error=False, description="Token JWT obtenido en /auth/login")
@@ -87,7 +89,18 @@ def require_admin(
     return principal
 
 
+def optional_admin(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+    auth: Annotated[AuthService, Depends(auth_service)],
+) -> Principal | None:
+    """Para endpoints públicos que permiten más cosas a un administrador."""
+    if credentials is None:
+        return None
+    return require_admin(credentials, auth)
+
+
 Admin = Annotated[Principal, Depends(require_admin)]
+MaybeAdmin = Annotated[Principal | None, Depends(optional_admin)]
 
 
 def _client_key(request: Request) -> str:
@@ -96,6 +109,12 @@ def _client_key(request: Request) -> str:
 
 def limit_predictions(request: Request, state: State) -> None:
     state.prediction_limiter.check(_client_key(request))
+
+
+def limit_anonymous(request: Request, state: State, admin: MaybeAdmin) -> None:
+    """Mismo límite que las predicciones, solo para quien escribe sin cuenta."""
+    if admin is None:
+        state.prediction_limiter.check(_client_key(request))
 
 
 def limit_logins(request: Request, state: State) -> None:

@@ -1,15 +1,22 @@
-"""Validación y preparación del dataset de entrenamiento (CRISP-ML(Q): preparación de datos).
+"""Revisión fila por fila de un CSV de entrenamiento (CRISP-ML(Q): preparación de datos).
 
-1. `validate_structure` falla rápido si el archivo no cumple el contrato (columnas,
-   tipos, objetivo binario, tamaño mínimo).
-2. `prepare` aplica el tratamiento documentado de cada hallazgo de calidad y
-   descarta las filas fuera de dominio, dejando constancia en un reporte.
+1. `read_csv` lee el archivo. El archivo entero solo se rechaza si no es un CSV legible,
+   no tiene filas o le faltan columnas.
+2. `check_rows` revisa cada fila: la deja como válida o la marca como inválida con su motivo
+   (valor fuera de rango, categoría no permitida, número mal escrito...).
+3. `row_hash` calcula la huella de una fila válida: dos filas con la misma huella son duplicadas.
+4. `prepare` junta todo para entrenar desde un CSV (script de línea de comandos y tests).
+
+Las columnas excluidas (pensamientos suicidas, ciudad, etc.) se ignoran y nunca se guardan.
 """
 
+import csv
 import hashlib
+import io
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
 import pandas as pd
 
@@ -23,12 +30,15 @@ from app.machine_learning.schema import (
     TARGET,
 )
 
-MIN_ROWS = 500
-MAX_DROPPED_FRACTION = 0.05
+# Columnas con las que se guarda y se compara cada fila: las 11 variables y el resultado.
+ROW_COLUMNS = (*FEATURE_COLUMNS, TARGET)
+CANONICAL_TO_RAW = {canonical: raw for raw, canonical in RAW_TO_CANONICAL.items()}
+CANONICAL_TO_RAW["education_level"] = CANONICAL_TO_RAW["degree"]
+RECORD_LINES = "record_lines"  # clave en DataFrame.attrs con la línea física de cada fila
 
 
 class DatasetValidationError(ValueError):
-    """El dataset no cumple el contrato. `problems` lista cada incumplimiento."""
+    """El archivo completo no se puede usar. `problems` lista cada incumplimiento."""
 
     def __init__(self, problems: list[str]) -> None:
         super().__init__("Dataset inválido: " + "; ".join(problems))
@@ -36,117 +46,154 @@ class DatasetValidationError(ValueError):
 
 
 @dataclass(frozen=True)
-class PreparationReport:
-    raw_rows: int
-    kept_rows: int
-    dropped_by_reason: dict[str, int]
-    imputed_nulls: dict[str, int]
-    excluded_columns: list[str]
-    class_balance: dict[str, float] = field(default_factory=dict)
+class InvalidRow:
+    line: int  # Línea física del archivo donde empieza la fila (la cabecera es la línea 1).
+    reasons: list[str]
+
+
+@dataclass(frozen=True)
+class CheckedRows:
+    """Resultado de revisar un CSV: filas válidas (con nombres del sistema) e inválidas."""
+
+    valid: pd.DataFrame
+    invalid: list[InvalidRow]
+    ignored_columns: list[str]
+
+    @property
+    def received(self) -> int:
+        return len(self.valid) + len(self.invalid)
 
 
 @dataclass(frozen=True)
 class PreparedDataset:
     features: pd.DataFrame
     target: pd.Series
-    report: PreparationReport
-
-
-def file_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+    report: dict[str, Any] = field(default_factory=dict)
 
 
 def read_csv(source: Path | BinaryIO) -> pd.DataFrame:
+    content = source.read_bytes() if isinstance(source, Path) else source.read()
     try:
-        return pd.read_csv(source)
+        raw = pd.read_csv(io.BytesIO(content))
+        lines = record_start_lines(content.decode("utf-8-sig"))
     except (pd.errors.ParserError, UnicodeDecodeError, pd.errors.EmptyDataError) as error:
         raise DatasetValidationError([f"el archivo no es un CSV legible ({error})"]) from None
+    # Línea física donde empieza cada fila, para que los errores apunten a la línea real del
+    # archivo aunque haya líneas en blanco o celdas entre comillas con saltos de línea.
+    if lines is not None and len(lines) == len(raw):
+        raw.attrs[RECORD_LINES] = lines
+    return raw
 
 
-def validate_structure(raw: pd.DataFrame) -> None:
-    problems: list[str] = []
+def record_start_lines(text: str) -> list[int] | None:
+    """Línea (contando desde 1) en la que empieza cada fila de datos; None si no se puede leer."""
+    reader = csv.reader(io.StringIO(text, newline=""))
+    starts: list[int] = []
+    previous_end = 0
+    try:
+        for record in reader:
+            start, previous_end = previous_end + 1, reader.line_num
+            if record:  # pandas también salta las líneas en blanco
+                starts.append(start)
+    except csv.Error:
+        return None
+    return starts[1:]  # la primera es la cabecera
 
+
+def check_rows(raw: pd.DataFrame) -> CheckedRows:
+    """Revisa cada fila del CSV y separa las válidas de las inválidas."""
     missing = sorted(set(RAW_TO_CANONICAL) - set(raw.columns))
     if missing:
-        problems.append(f"faltan columnas: {', '.join(missing)}")
-    if len(raw) < MIN_ROWS:
-        problems.append(f"se requieren al menos {MIN_ROWS} filas (hay {len(raw)})")
+        raise DatasetValidationError([f"faltan columnas: {', '.join(missing)}"])
+    if raw.empty:
+        raise DatasetValidationError(["el archivo no tiene filas"])
+
+    data = raw[list(RAW_TO_CANONICAL)].rename(columns=RAW_TO_CANONICAL)
+    reasons: dict[Any, list[str]] = {}
+
+    def mark(mask: pd.Series, reason: str) -> None:
+        for index in mask.index[mask]:
+            reasons.setdefault(index, []).append(reason)
 
     for feature in NUMERIC_FEATURES:
-        raw_name = _raw_name(feature.name)
-        if raw_name in raw.columns and not pd.api.types.is_numeric_dtype(raw[raw_name]):
-            problems.append(f"la columna '{raw_name}' debe ser numérica")
+        column = CANONICAL_TO_RAW[feature.name]
+        numbers = pd.to_numeric(data[feature.name], errors="coerce")
+        mark(data[feature.name].notna() & numbers.isna(), f"{column}: no es un número")
+        out_of_range = numbers.notna() & ~numbers.between(feature.minimum, feature.maximum)
+        mark(out_of_range, f"{column}: fuera del rango {feature.minimum:g} a {feature.maximum:g}")
+        data[feature.name] = numbers.astype(float)
 
-    target_raw = _raw_name(TARGET)
-    if target_raw in raw.columns:
-        values = set(raw[target_raw].dropna().unique().tolist())
-        if not values <= {0, 1}:
-            problems.append(f"'{target_raw}' solo admite 0 y 1 (se encontró {sorted(values)})")
-        if raw[target_raw].isna().any():
-            problems.append(f"'{target_raw}' tiene valores vacíos")
+    target_column = CANONICAL_TO_RAW[TARGET]
+    target = pd.to_numeric(data[TARGET], errors="coerce")
+    mark(~target.isin([0, 1]), f"{target_column}: debe ser 0 o 1")
+    data[TARGET] = target
 
-    if problems:
-        raise DatasetValidationError(problems)
+    data["education_level"] = data.pop("degree").map(EDUCATION_LEVEL_BY_DEGREE)
+    for name, allowed in CATEGORICAL_FEATURES.items():
+        mark(~data[name].isin(allowed), f"{CANONICAL_TO_RAW[name]}: valor no permitido")
+
+    is_invalid = data.index.isin(list(reasons))
+    valid = data.loc[~is_invalid, list(ROW_COLUMNS)].reset_index(drop=True)
+    valid[TARGET] = valid[TARGET].astype(int)
+    # Sin el dato de read_csv (p. ej. un DataFrame armado en memoria) se asume una línea por fila.
+    lines = raw.attrs.get(RECORD_LINES) or [position + 2 for position in range(len(raw))]
+    invalid = [
+        InvalidRow(line=lines[position], reasons=reasons[index])
+        for position, index in enumerate(data.index)
+        if index in reasons
+    ]
+    return CheckedRows(
+        valid=valid,
+        invalid=invalid,
+        ignored_columns=sorted(set(raw.columns) - set(RAW_TO_CANONICAL)),
+    )
+
+
+def row_hash(row: Mapping[Any, Any]) -> str:
+    """Huella SHA-256 de una fila: las 11 variables y el resultado, en un orden fijo."""
+    parts = []
+    for column in ROW_COLUMNS:
+        value = row[column]
+        if value is None or (isinstance(value, float) and pd.isna(value)):
+            parts.append("")
+        elif column == TARGET:
+            parts.append(str(int(value)))
+        elif isinstance(value, int | float):
+            # "+ 0.0" convierte -0.0 en 0.0: los dos ceros son el mismo dato.
+            parts.append(repr(float(value) + 0.0))
+        else:
+            parts.append(str(value))
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()
 
 
 def prepare(raw: pd.DataFrame) -> PreparedDataset:
-    """Valida, limpia y devuelve las features canónicas y el objetivo."""
-    validate_structure(raw)
-
-    data = raw[list(RAW_TO_CANONICAL)].rename(columns=RAW_TO_CANONICAL)
-    data["education_level"] = data.pop("degree").map(EDUCATION_LEVEL_BY_DEGREE)
-
-    invalid_masks = {
-        **{
-            f"{feature.name} fuera de [{feature.minimum}, {feature.maximum}]": ~data[
-                feature.name
-            ].between(feature.minimum, feature.maximum)
-            & data[feature.name].notna()
-            for feature in NUMERIC_FEATURES
-        },
-        **{
-            f"{name} con categoría no permitida": ~data[name].isin(allowed)
-            for name, allowed in CATEGORICAL_FEATURES.items()
-        },
+    """Desde un CSV: descarta filas inválidas y duplicadas y separa variables y resultado."""
+    checked = check_rows(raw)
+    unique = checked.valid.drop_duplicates(ignore_index=True)
+    features, target = split_features_and_target(unique)
+    report = {
+        "rows_received": checked.received,
+        "rows_invalid": len(checked.invalid),
+        "rows_duplicated": len(checked.valid) - len(unique),
+        **describe(features, target),
     }
-    dropped = pd.Series(False, index=data.index)
-    dropped_by_reason: dict[str, int] = {}
-    for reason, mask in invalid_masks.items():
-        if count := int((mask & ~dropped).sum()):
-            dropped_by_reason[reason] = count
-        dropped |= mask
+    return PreparedDataset(features=features, target=target, report=report)
 
-    if dropped.mean() > MAX_DROPPED_FRACTION:
-        raise DatasetValidationError(
-            [
-                f"{dropped.mean():.1%} de filas fuera de dominio (máximo "
-                f"{MAX_DROPPED_FRACTION:.0%}): {dropped_by_reason}"
-            ]
-        )
 
-    clean = data[~dropped].reset_index(drop=True)
-    # Los nulos numéricos se imputan dentro del Pipeline (sin leakage); aquí solo se reportan.
-    nulls = clean[list(FEATURE_COLUMNS)].isna().sum()
-    imputed = {str(name): int(count) for name, count in nulls.items() if count}
-    target = clean.pop(TARGET).astype(int)
+def split_features_and_target(rows: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
+    return rows[list(FEATURE_COLUMNS)], rows[TARGET].astype(int)
 
-    report = PreparationReport(
-        raw_rows=len(raw),
-        kept_rows=len(clean),
-        dropped_by_reason=dropped_by_reason,
-        imputed_nulls=imputed,
-        excluded_columns=sorted(set(raw.columns) & set(EXCLUDED_COLUMNS)),
-        class_balance={
+
+def describe(features: pd.DataFrame, target: pd.Series) -> dict[str, Any]:
+    """Resumen de los datos de entrenamiento que se guarda junto a cada modelo."""
+    # Los nulos numéricos se imputan dentro del Pipeline (sin fuga de datos); aquí solo se cuentan.
+    nulls = features.isna().sum()
+    return {
+        "training_rows": len(features),
+        "class_balance": {
             str(label): round(float(share), 4)
             for label, share in target.value_counts(normalize=True).sort_index().items()
         },
-    )
-    return PreparedDataset(features=clean[list(FEATURE_COLUMNS)], target=target, report=report)
-
-
-def _raw_name(canonical: str) -> str:
-    return next(raw for raw, name in RAW_TO_CANONICAL.items() if name == canonical)
+        "imputed_nulls": {str(name): int(count) for name, count in nulls.items() if count},
+        "excluded_columns": list(EXCLUDED_COLUMNS),
+    }

@@ -22,7 +22,10 @@ MAX_ATTEMPTS = 3
 
 
 class TrainingJobRecord(CreatedAtMixin, Base):
-    """Trabajo de re-entrenamiento. La tabla actúa como cola (SELECT ... SKIP LOCKED)."""
+    """Trabajo de entrenamiento. La tabla actúa como cola (SELECT ... SKIP LOCKED).
+
+    Cada trabajo entrena con todos los datos que hay en la base en ese momento.
+    """
 
     __tablename__ = "training_jobs"
     __table_args__ = (
@@ -40,9 +43,6 @@ class TrainingJobRecord(CreatedAtMixin, Base):
 
     id: Mapped[uuid.UUID] = mapped_column(
         Uuid, primary_key=True, server_default=func.gen_random_uuid()
-    )
-    dataset_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("datasets.id", ondelete="RESTRICT"), index=True
     )
     status: Mapped[str] = mapped_column(String(20), server_default=JobStatus.PENDING)
     attempts: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))

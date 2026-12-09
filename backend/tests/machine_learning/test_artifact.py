@@ -1,111 +1,110 @@
+import importlib.util
+import json
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from app.machine_learning.artifact import (
-    METADATA_FILE,
-    MODEL_FILE,
     ArtifactError,
     load_model,
-    save_model,
+    runtime_dependencies,
+    serialize_model,
+    sha256_of,
 )
 from app.machine_learning.dataset import PreparedDataset
+from app.machine_learning.train import TrainedModel, train_model, write_metadata
 from app.machine_learning.training import Candidate, train
-from tests.machine_learning.conftest import DATASET_PATH
+
+SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 
 
 @pytest.fixture
-def saved(
-    tmp_path: Path, prepared: PreparedDataset, fast_candidates: list[Candidate]
-) -> dict[str, Any]:
-    result = train(prepared.features, prepared.target, fast_candidates)
-    return save_model(
-        result,
-        models_directory=tmp_path,
+def trained(prepared: PreparedDataset, fast_candidates: list[Candidate]) -> TrainedModel:
+    return train_model(
+        prepared.features,
+        prepared.target,
         version_name="v-test",
-        dataset_path=DATASET_PATH,
-        preparation=prepared.report,
+        data_summary=prepared.report,
+        active_roc_auc=None,
+        candidates=fast_candidates,
     )
 
 
-def test_metadata_contains_everything_required_by_section_6_2(
-    saved: dict[str, Any], tmp_path: Path
-) -> None:
+def test_metadata_contains_everything_required_by_section_6_2(trained: TrainedModel) -> None:
     required = {
         "version",
         "trained_at",
-        "dataset",
+        "data",
         "algorithm",
         "hyperparameters",
         "metrics",
         "dependencies",
-        "artifact",
+        "model_sha256",
         "status",
         "random_seed",
         "preprocessing_version",
     }
-    assert required <= saved.keys()
-    assert len(saved["dataset"]["sha256"]) == 64
-    assert len(saved["artifact"]["sha256"]) == 64
-    assert (tmp_path / "v-test" / METADATA_FILE).is_file()
+    assert required <= trained.metadata.keys()
+    assert len(trained.metadata["model_sha256"]) == 64
+    assert trained.metadata["data"]["training_rows"] > 0
+    assert set(trained.metadata["data"]["split_sizes"]) == {"train", "validation", "test"}
 
 
 def test_roundtrip_gives_identical_predictions(
-    tmp_path: Path, prepared: PreparedDataset, fast_candidates: list[Candidate]
+    prepared: PreparedDataset, fast_candidates: list[Candidate]
 ) -> None:
-    result = train(prepared.features, prepared.target, fast_candidates)
-    metadata = save_model(
-        result,
-        models_directory=tmp_path,
-        version_name="v-roundtrip",
-        dataset_path=DATASET_PATH,
-        preparation=prepared.report,
-    )
+    original = train(prepared.features, prepared.target, fast_candidates).model
+    content = serialize_model(original)
 
-    reloaded = load_model(
-        tmp_path / "v-roundtrip" / MODEL_FILE,
-        metadata["artifact"]["sha256"],
-        metadata["dependencies"],
-    )
+    reloaded = load_model(content, sha256_of(content), runtime_dependencies())
 
     rows = prepared.features.head(20)
-    assert (result.model.predict_proba(rows) == reloaded.predict_proba(rows)).all()
+    assert (original.predict_proba(rows) == reloaded.predict_proba(rows)).all()
 
 
-def test_versions_are_immutable(
-    saved: dict[str, Any],
-    tmp_path: Path,
-    prepared: PreparedDataset,
-    fast_candidates: list[Candidate],
+def test_regression_check_is_added_when_there_is_an_active_model(
+    prepared: PreparedDataset, fast_candidates: list[Candidate]
 ) -> None:
-    result = train(prepared.features, prepared.target, fast_candidates)
+    trained = train_model(
+        prepared.features,
+        prepared.target,
+        version_name="v-retrain",
+        data_summary=prepared.report,
+        active_roc_auc=0.99,
+        candidates=fast_candidates,
+    )
 
-    with pytest.raises(ArtifactError, match="inmutables"):
-        save_model(
-            result,
-            models_directory=tmp_path,
-            version_name="v-test",
-            dataset_path=DATASET_PATH,
-            preparation=prepared.report,
+    assert trained.metadata["acceptance"]["criteria"][-1]["code"] == "C9"
+
+
+def test_tampered_model_is_rejected(trained: TrainedModel) -> None:
+    with pytest.raises(ArtifactError, match="alterado"):
+        load_model(
+            trained.serialized_model + b"tampered",
+            trained.metadata["model_sha256"],
+            trained.metadata["dependencies"],
         )
 
 
-def test_tampered_artifact_is_rejected(saved: dict[str, Any], tmp_path: Path) -> None:
-    model_path = tmp_path / "v-test" / MODEL_FILE
-    model_path.write_bytes(model_path.read_bytes() + b"tampered")
-
-    with pytest.raises(ArtifactError, match="alterado"):
-        load_model(model_path, saved["artifact"]["sha256"], saved["dependencies"])
-
-
-def test_incompatible_library_version_is_rejected(saved: dict[str, Any], tmp_path: Path) -> None:
-    dependencies = saved["dependencies"] | {"scikit-learn": "0.24.0"}
+def test_incompatible_library_version_is_rejected(trained: TrainedModel) -> None:
+    dependencies = trained.metadata["dependencies"] | {"scikit-learn": "0.24.0"}
 
     with pytest.raises(ArtifactError, match=r"incompatible.*scikit-learn"):
-        load_model(tmp_path / "v-test" / MODEL_FILE, saved["artifact"]["sha256"], dependencies)
+        load_model(trained.serialized_model, trained.metadata["model_sha256"], dependencies)
 
 
-def test_missing_artifact_is_rejected(tmp_path: Path) -> None:
-    with pytest.raises(ArtifactError, match="no existe"):
-        load_model(tmp_path / "nope.joblib", "0" * 64, {})
+def test_exported_metadata_feeds_the_chart_script(trained: TrainedModel, tmp_path: Path) -> None:
+    path = tmp_path / "metadata.json"
+    write_metadata(trained.metadata, path)
+
+    exported = json.loads(path.read_text(encoding="utf-8"))
+    assert exported["version"] == "v-test"
+    assert "roc_curve" in exported["metrics"]["test"]
+
+    spec = importlib.util.spec_from_file_location("figures", SCRIPTS / "figures.py")
+    assert spec is not None and spec.loader is not None
+    figures = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(figures)
+    for chart in (figures.model_comparison, figures.confusion, figures.roc, figures.class_metrics):
+        chart(exported, tmp_path)
+    assert len(list(tmp_path.glob("*.png"))) == 4

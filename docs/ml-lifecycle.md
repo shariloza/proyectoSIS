@@ -6,15 +6,26 @@ Dataset → Validación → Preparación → Entrenamiento → Evaluación → A
 
 ## 1. Validación y preparación
 
-`machine_learning/dataset.py` valida la estructura y falla rápido, informando todos los problemas a la vez.
-Después aplica el tratamiento de [datasets.md](datasets.md) y produce un `PreparationReport`.
+`machine_learning/dataset.py` revisa cada CSV **fila por fila** al cargarlo desde la interfaz:
+las filas inválidas (fuera de rango, categoría no permitida, resultado distinto de 0/1) se cuentan
+con su línea y motivo, las duplicadas se detectan por la huella SHA-256 de las 11 variables y el
+resultado, y solo las nuevas se guardan en la tabla `training_rows`. El archivo entero solo se
+rechaza si no se puede leer o le faltan columnas. El tratamiento de cada hallazgo está en
+[datasets.md](datasets.md).
+
+Un entrenamiento usa **todos los datos de la base**: las filas cargadas por CSV y las
+predicciones con resultado real ingresado por una persona. Son dos revisiones distintas: la
+**carga** acepta o descarta cada fila; el **entrenamiento** exige además, sobre el total
+deduplicado, al menos 500 filas (409 al encolar si no hay) y las dos clases (FAILED en el worker).
+El CSV no se guarda como archivo: solo sus filas, en PostgreSQL.
 
 ## 2. Entrenamiento (`machine_learning/training.py`)
 
-- Split estratificado **70/15/15** (train 19 499 · validación 4 179 · test 4 179), semilla **42**.
+- Split estratificado **70/15/15**, semilla **42** (con el dataset completo: train 19 499 ·
+  validación 4 179 · test 4 179).
 - `Pipeline(ColumnTransformer → clasificador)`: imputación por mediana y escalado (numéricas),
   codificación ordinal (sueño y alimentación), one-hot (género, antecedentes y nivel educativo).
-  El preprocesamiento viaja dentro del artefacto: entrenamiento e inferencia usan el mismo código.
+  El preprocesamiento viaja dentro del modelo serializado: entrenamiento e inferencia usan el mismo código.
 - `GridSearchCV` con validación cruzada estratificada de 5 pliegues sobre **train**, optimizando
   ROC-AUC.
 - Candidatos: `DummyClassifier` (base), `LogisticRegression`, `RandomForestClassifier` y
@@ -39,18 +50,18 @@ Definidos en la Fase 1, **antes de entrenar** (`machine_learning/evaluation.py`)
 | C9 | (Re-entrenamiento) caída de ROC-AUC frente al activo | ≤ 0,01 |
 
 Si todos se cumplen, el modelo queda `APPROVED`; si alguno falla, queda `REJECTED`. Ningún
-modelo se activa automáticamente, salvo el v1 en la instalación inicial, si fue aprobado.
+modelo se activa automáticamente, **tampoco el primero**: el administrador lo activa.
 
 ## 4. Registro (sección 6.2 de la base)
 
-Cada versión es inmutable (`artifacts/models/<versión>/`, que nunca se sobrescribe):
-`model.joblib` + `metadata.json`, con versión, fecha, hash del dataset, reporte de preparación,
-algoritmo, hiperparámetros, semilla, versión del preprocesamiento, métricas de validación y test,
-comparación de candidatos, criterios, versiones de Python y librerías, hash del artefacto y
-estado. Lo mismo queda en la tabla `model_versions`.
+Cada versión es inmutable y se guarda **completa en la tabla `model_versions`**, sin archivos:
+el Pipeline serializado con joblib (`serialized_model`, bytea), su huella SHA-256, cuántas filas
+usó y de dónde salieron, algoritmo, hiperparámetros, semilla, versión del preprocesamiento,
+métricas de validación y test, comparación de candidatos, criterios, versiones de Python y
+librerías y estado.
 
-Antes de cargar un artefacto se verifica su SHA-256 y que coincidan las versiones de
-scikit-learn, numpy, pandas y joblib. Si no coinciden, se rechaza (`ArtifactError`).
+Antes de cargar un modelo se verifica su SHA-256 y que coincidan las versiones de scikit-learn,
+numpy, pandas y joblib. Si no coinciden, se rechaza (`ArtifactError`).
 
 ## 5. Estados, activación y rollback
 
@@ -67,7 +78,8 @@ stateDiagram-v2
 - La activación corre en una transacción: el activo pasa a `RETIRED`, el nuevo a `ACTIVE` y se
   inserta un `model_activation_events`. Un índice único parcial impide dos activos.
 - El rollback reactiva el `previous_model_version_id` del último evento.
-- La API detecta el cambio en la siguiente predicción y carga el nuevo artefacto sin reiniciarse.
+- La API detecta el cambio en la siguiente predicción y carga el nuevo modelo desde la base sin
+  reiniciarse.
 
 ## 6. Re-entrenamiento asíncrono
 
@@ -78,7 +90,7 @@ cada 5 s.
 | Resultado | Estado del trabajo | Efecto |
 |---|---|---|
 | Entrenó y registró | `SUCCEEDED` | Nueva versión `APPROVED` o `REJECTED` |
-| Excepción (por ejemplo, dataset corrupto) | `FAILED` + mensaje | Se borra el artefacto parcial; el activo no cambia |
+| Excepción (por ejemplo, dataset corrupto) | `FAILED` + mensaje | No se registra ningún modelo; el activo no cambia |
 | Superó el timeout | `TIMED_OUT` | Se termina el proceso hijo; el activo no cambia |
 | El worker murió a mitad de trabajo | `TIMED_OUT` (trabajo huérfano) | Se detecta por heartbeat vencido al reiniciar |
 

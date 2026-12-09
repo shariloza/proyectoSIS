@@ -22,6 +22,7 @@ class ModelSummary(BaseModel):
     roc_auc: float = Field(description="ROC-AUC en el conjunto de test")
     f1_macro: float
     approved: bool = Field(description="¿Cumplió todos los criterios de aceptación?")
+    training_row_count: int = Field(description="Filas usadas para entrenar")
     trained_at: datetime
     activated_at: datetime | None
 
@@ -36,14 +37,17 @@ class ModelSummary(BaseModel):
             roc_auc=test["roc_auc"],
             f1_macro=test["f1_macro"],
             approved=record.acceptance_report["approved"],
+            training_row_count=record.training_row_count,
             trained_at=record.trained_at,
             activated_at=record.activated_at,
         )
 
 
 class ModelDetail(ModelSummary):
-    dataset_id: uuid.UUID
-    training_job_id: uuid.UUID | None
+    training_job_id: uuid.UUID
+    data_summary: dict[str, Any] = Field(
+        description="De dónde salieron las filas (CSV y predicciones), balance de clases y división"
+    )
     hyperparameters: dict[str, Any]
     metrics: dict[str, Any] = Field(
         description="validation y test: métricas por clase, ROC-AUC, curva ROC, matriz de confusión"
@@ -52,21 +56,21 @@ class ModelDetail(ModelSummary):
     dependencies: dict[str, str]
     preprocessing_version: str
     random_seed: int
-    artifact_sha256: str
+    model_sha256: str = Field(description="Huella del modelo serializado guardado en la base")
 
     @classmethod
     def of(cls, record: ModelVersionRecord) -> "ModelDetail":
         return cls(
             **ModelSummary.of(record).model_dump(),
-            dataset_id=record.dataset_id,
             training_job_id=record.training_job_id,
+            data_summary=record.data_summary,
             hyperparameters=record.hyperparameters,
             metrics=record.metrics,
             acceptance=record.acceptance_report,
             dependencies=record.dependencies,
             preprocessing_version=record.preprocessing_version,
             random_seed=record.random_seed,
-            artifact_sha256=record.artifact_sha256,
+            model_sha256=record.model_sha256,
         )
 
 
