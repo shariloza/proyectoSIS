@@ -1,46 +1,43 @@
-"""Ciclo completo: subir dataset → re-entrenar (worker real) → activar → rollback."""
+"""Ciclo completo: cargar datos → re-entrenar (worker real) → activar → rollback."""
 
 import uuid
 
 import pytest
 from fastapi.testclient import TestClient
+from sklearn.linear_model import LogisticRegression
 from sqlalchemy import update
 
 from app.api.dependencies import AppState
+from app.machine_learning.training import Candidate, default_candidates
 from app.modules.model_registry.infrastructure.records import ModelVersionRecord
 from app.modules.training.application.worker import TrainingWorker
-from tests.api.conftest import VALID_PROFILE
-from tests.api.test_datasets import sample_csv_bytes, upload
+from tests.api.conftest import VALID_PROFILE, make_worker, to_csv, unused_rows
+from tests.api.test_datasets import upload
 
 pytestmark = pytest.mark.integration
 
 JOBS = "/api/v1/training-jobs"
 
 
-def worker(state: AppState, timeout_seconds: int = 300) -> TrainingWorker:
-    return TrainingWorker(state.sessions, state.settings.artifacts_directory, timeout_seconds)
-
-
-def new_dataset(client: TestClient, headers: dict[str, str], seed: int) -> str:
-    response = upload(client, headers, sample_csv_bytes(1200, seed=seed))
+def load_new_rows(client: TestClient, headers: dict[str, str], start: int) -> None:
+    response = upload(client, headers, to_csv(unused_rows(start=start, count=300)))
     assert response.status_code == 201, response.text
-    dataset_id: str = response.json()["id"]
-    return dataset_id
 
 
-def test_retraining_produces_candidate_that_is_not_activated(
+def test_retraining_uses_database_rows_and_is_not_activated(
     client: TestClient, admin_headers: dict[str, str], state: AppState
 ) -> None:
-    dataset_id = new_dataset(client, admin_headers, seed=31)
+    load_new_rows(client, admin_headers, start=1000)
+    available = client.get("/api/v1/datasets/summary", headers=admin_headers).json()
 
-    created = client.post(JOBS, json={"dataset_id": dataset_id}, headers=admin_headers)
+    created = client.post(JOBS, headers=admin_headers)
     assert created.status_code == 202
     assert created.json()["status"] == "PENDING"
 
-    duplicate = client.post(JOBS, json={"dataset_id": dataset_id}, headers=admin_headers)
+    duplicate = client.post(JOBS, headers=admin_headers)
     assert duplicate.status_code == 409
 
-    assert worker(state).run_once() is True
+    assert make_worker(state).run_once() is True
 
     job = client.get(f"{JOBS}/{created.json()['id']}", headers=admin_headers).json()
     assert job["status"] == "SUCCEEDED", job["error_message"]
@@ -50,6 +47,9 @@ def test_retraining_produces_candidate_that_is_not_activated(
 
     detail = client.get(f"/api/v1/models/{candidate['id']}", headers=admin_headers).json()
     assert detail["acceptance"]["criteria"][-1]["code"] == "C9"
+    # Las predicciones con resultado real repetidas se cuentan una sola vez.
+    assert detail["training_row_count"] <= available["available_rows"]
+    assert detail["data_summary"]["rows_from_uploads"] == available["uploaded_rows"]
 
 
 def test_activation_and_rollback(
@@ -106,20 +106,15 @@ def test_rejected_model_cannot_be_activated(
 def test_failed_training_keeps_active_model(
     client: TestClient, admin_headers: dict[str, str], state: AppState
 ) -> None:
-    dataset_id = new_dataset(client, admin_headers, seed=32)
-    datasets = client.get("/api/v1/datasets", headers=admin_headers).json()
-    stored = next(d for d in datasets if d["id"] == dataset_id)
-    # Se corrompe el archivo en disco después de aceptado: el entrenamiento debe fallar.
-    (state.settings.artifacts_directory / "datasets" / f"{stored['sha256']}.csv").write_text(
-        "x\n1\n"
-    )
-    job_id = client.post(JOBS, json={"dataset_id": dataset_id}, headers=admin_headers).json()["id"]
+    # Un modelo con un hiperparámetro imposible hace fallar el entrenamiento.
+    broken = Candidate("LogisticRegression", LogisticRegression(C=-1.0), {})
+    job_id = client.post(JOBS, headers=admin_headers).json()["id"]
 
-    worker(state).run_once()
+    TrainingWorker(state.sessions, 300, candidates=[default_candidates()[0], broken]).run_once()
 
     job = client.get(f"{JOBS}/{job_id}", headers=admin_headers).json()
     assert job["status"] == "FAILED"
-    assert "DatasetValidationError" in job["error_message"]
+    assert "ValueError" in job["error_message"]
     assert job["result_model"] is None
     assert client.get("/api/v1/models/active").json()["version"] == "v1"
     assert client.get("/api/v1/health/ready").status_code == 200
@@ -128,22 +123,17 @@ def test_failed_training_keeps_active_model(
 def test_training_timeout_is_enforced(
     client: TestClient, admin_headers: dict[str, str], state: AppState
 ) -> None:
-    dataset_id = new_dataset(client, admin_headers, seed=33)
-    job_id = client.post(JOBS, json={"dataset_id": dataset_id}, headers=admin_headers).json()["id"]
+    job_id = client.post(JOBS, headers=admin_headers).json()["id"]
 
-    worker(state, timeout_seconds=1).run_once()
+    make_worker(state, timeout_seconds=1).run_once()
 
     job = client.get(f"{JOBS}/{job_id}", headers=admin_headers).json()
     assert job["status"] == "TIMED_OUT"
     assert client.get("/api/v1/models/active").json()["version"] == "v1"
 
 
-def test_unknown_job_and_dataset(client: TestClient, admin_headers: dict[str, str]) -> None:
-    unknown = str(uuid.uuid4())
-
-    assert client.get(f"{JOBS}/{unknown}", headers=admin_headers).status_code == 404
-    response = client.post(JOBS, json={"dataset_id": unknown}, headers=admin_headers)
-    assert response.status_code == 404
+def test_unknown_job(client: TestClient, admin_headers: dict[str, str]) -> None:
+    assert client.get(f"{JOBS}/{uuid.uuid4()}", headers=admin_headers).status_code == 404
 
 
 def test_admin_endpoints_require_token(client: TestClient) -> None:
@@ -154,7 +144,7 @@ def test_admin_endpoints_require_token(client: TestClient) -> None:
         ("post", f"/api/v1/models/{some_id}/activate"),
         ("post", "/api/v1/models/rollback"),
         ("get", JOBS),
+        ("post", JOBS),
         ("get", "/api/v1/datasets"),
     ]:
         assert getattr(client, method)(url).status_code == 401, url
-    assert client.post(JOBS, json={"dataset_id": some_id}).status_code == 401

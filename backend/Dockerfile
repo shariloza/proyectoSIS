@@ -1,5 +1,5 @@
 # Imagen única para la API y el worker (mismo código, distinto comando).
-# Contexto de build: raíz del repositorio (incluye el dataset semilla).
+# Contexto de build: raíz del repositorio.
 FROM ghcr.io/astral-sh/uv:0.13.9 AS uv
 
 FROM python:3.12.8-slim
@@ -25,11 +25,8 @@ COPY backend/migrations ./migrations
 COPY backend/src ./src
 RUN uv sync --locked --no-dev
 
-COPY data/raw/student_depression_dataset.csv /app/seed/student_depression_dataset.csv
-
-RUN useradd --create-home --uid 1000 app \
-    && mkdir -p /app/artifacts \
-    && chown app:app /app/artifacts
+# La imagen no trae datos: la base empieza vacía y el primer CSV se carga desde la interfaz.
+RUN useradd --create-home --uid 1000 app
 USER app
 
 EXPOSE 8000

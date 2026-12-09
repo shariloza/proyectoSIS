@@ -38,8 +38,13 @@ API del sistema de **estimación del riesgo de depresión en estudiantes**
 
 > ⚠️ El resultado es una estimación estadística con fines académicos. **No es un diagnóstico.**
 
-* **Público:** predicción, métricas del modelo activo y health.
-* **Administración (JWT Bearer):** historial, datasets, re-entrenamiento, activación y rollback.
+* **Público:** predicción, resultado real de una predicción, métricas del modelo activo y health.
+* **Administración (JWT Bearer):** carga de CSV fila por fila, historial, entrenamiento,
+  activación y rollback.
+
+Todos los datos viven en PostgreSQL: las filas de entrenamiento, las predicciones (con el
+resultado de la IA y el real) y los modelos entrenados. La base empieza vacía: el primer
+modelo se entrena cargando un CSV desde la interfaz.
 
 Todos los errores usan el formato `{"error": {"code", "message", "details", "request_id"}}`.
 """
@@ -56,7 +61,7 @@ def build_state(settings: Settings) -> AppState:
             settings.jwt_audience,
             settings.jwt_expire_minutes,
         ),
-        models=ActiveModelProvider(settings.artifacts_directory),
+        models=ActiveModelProvider(),
         prediction_limiter=RateLimiter(max_requests=30, window_seconds=60),
         login_limiter=RateLimiter(max_requests=5, window_seconds=60),
     )
@@ -76,7 +81,7 @@ def create_app(state: AppState) -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=state.settings.cors_origins,
-        allow_methods=["GET", "POST"],
+        allow_methods=["GET", "POST", "PUT"],
         allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
         expose_headers=["X-Request-ID"],
     )

@@ -1,15 +1,16 @@
 import uuid
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, status
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, WithJsonSchema
 
-from app.api.dependencies import Admin, limit_predictions, prediction_service
+from app.api.dependencies import Admin, MaybeAdmin, limit_predictions, prediction_service
 from app.api.errors import documented_errors
 from app.machine_learning.schema import CATEGORICAL_FEATURES, NUMERIC_FEATURES
 from app.modules.prediction.application.service import PredictionService
 from app.modules.prediction.domain.risk_band import DISCLAIMER, RiskBand
+from app.modules.prediction.infrastructure.records import PredictionRecord
 
 router = APIRouter(prefix="/predictions", tags=["Predicciones"])
 
@@ -93,15 +94,40 @@ class PredictionOut(BaseModel):
     created_at: datetime
 
 
+class ActualResultIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    actual_class: Literal[0, 1] = Field(
+        description="Resultado real: 1 = tiene depresión, 0 = no tiene"
+    )
+
+
 class PredictionHistoryItem(BaseModel):
     id: uuid.UUID
     input: dict[str, Any]
-    prediction: int
+    prediction: int = Field(description="Resultado de la IA")
+    actual_class: int | None = Field(description="Resultado real ingresado por una persona")
+    actual_recorded_at: datetime | None
     probability: float
     risk_band: RiskBand
     model_version: str
     model_version_id: uuid.UUID
     created_at: datetime
+
+    @classmethod
+    def of(cls, record: PredictionRecord, version: str) -> "PredictionHistoryItem":
+        return cls(
+            id=record.id,
+            input=record.input_features,
+            prediction=record.predicted_class,
+            actual_class=record.actual_class,
+            actual_recorded_at=record.actual_recorded_at,
+            probability=float(record.probability),
+            risk_band=RiskBand(record.risk_band),
+            model_version=version,
+            model_version_id=record.model_version_id,
+            created_at=record.created_at,
+        )
 
 
 class PredictionPage(BaseModel):
@@ -157,20 +183,29 @@ def history(
 ) -> PredictionPage:
     rows, total = service.history(page, size, model_version_id)
     return PredictionPage(
-        items=[
-            PredictionHistoryItem(
-                id=record.id,
-                input=record.input_features,
-                prediction=record.predicted_class,
-                probability=float(record.probability),
-                risk_band=RiskBand(record.risk_band),
-                model_version=version,
-                model_version_id=record.model_version_id,
-                created_at=record.created_at,
-            )
-            for record, version in rows
-        ],
+        items=[PredictionHistoryItem.of(record, version) for record, version in rows],
         total=total,
         page=page,
         size=size,
     )
+
+
+@router.put(
+    "/{prediction_id}/actual-result",
+    summary="Registrar el resultado real de una predicción",
+    description=(
+        "Guarda el resultado real (0/1) junto al resultado de la IA. Quien hizo la predicción "
+        "puede registrarlo **una vez** sin cuenta; un administrador puede registrarlo o "
+        "corregirlo siempre. Las predicciones con resultado real se suman a los datos de "
+        "entrenamiento."
+    ),
+    response_model=PredictionHistoryItem,
+    responses=documented_errors(401, 403, 404, 409, 422),
+)
+def record_actual_result(
+    prediction_id: uuid.UUID, body: ActualResultIn, admin: MaybeAdmin, service: Service
+) -> PredictionHistoryItem:
+    record, version = service.record_actual_result(
+        prediction_id, body.actual_class, admin.id if admin else None
+    )
+    return PredictionHistoryItem.of(record, version)

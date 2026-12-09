@@ -10,9 +10,6 @@ x-backend: &backend
   environment:
     POSTGRES_HOST: db
     POSTGRES_PORT: "5432"
-    ARTIFACTS_DIRECTORY: /app/artifacts
-  volumes:
-    - artifacts:/app/artifacts
   networks: [internal]
 
 services:
@@ -41,21 +38,23 @@ services:
 
   api:
     <<: *backend
-    # Migraciones + datos iniciales idempotentes y luego el servidor.
+    # Migraciones + administrador inicial (idempotentes) y luego el servidor.
+    # La base queda sin datos: el primer CSV se carga desde la interfaz.
     command: >
       sh -c "alembic upgrade head
-      && python -m app.bootstrap --seed-dataset /app/seed/student_depression_dataset.csv
+      && python -m app.bootstrap
       && exec uvicorn app.main:production_app --factory --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips=*"
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
       db: { condition: service_healthy }
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=3)"]
+      # /health/live y no /ready: sin modelo activo (base recién creada) la API igual está sana.
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/v1/health/live', timeout=3)"]
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 180s  # el primer arranque entrena el modelo inicial
+      start_period: 30s
     deploy:
       resources:
         limits: { cpus: "2.0", memory: 1G }
@@ -96,7 +95,6 @@ services:
 
 volumes:
   pgdata:
-  artifacts:
 
 networks:
   internal:
