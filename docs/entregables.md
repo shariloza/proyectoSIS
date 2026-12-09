@@ -11,7 +11,7 @@
 | 7 | Documento de CRISP-ML(Q) y del desarrollo del servicio y el cliente | ✅ Listo en Word (se entrega aparte, no está en el repositorio) | `Documento-final-TALLERSISIA.docx` |
 | 8 | URL del repositorio GitHub **público** | ⬜ **Tú:** verificar que sea público | https://github.com/shariloza/proyectoSIS |
 | 9 | Evidencia de IA de revisión de PR (plus) | ⬜ **Tú:** capturas de Copilot en cada PR | Pestaña *Pull requests* de GitHub |
-| — | Cronograma CRISP-ML(Q) (9 al 23 de noviembre) | ✅ Listo | Documento final en Word, sección 2 |
+| — | Cronograma CRISP-ML(Q) (plan 16–23/11 y avance real hasta el 9/12) | ✅ En el repo · ⬜ **Tú:** copiar la sección 11.1 al Word | [analisis-arquitectura.md](analisis-arquitectura.md#111-avance-real-fechas-efectivas-hasta-el-9-de-diciembre-de-2026) |
 | — | Modelo entrenado con métricas aceptables | ✅ v1: ROC-AUC 0,870, C1–C8 cumplidos | [model-card.md](model-card.md) |
 
 ## Pasos pendientes (en orden)

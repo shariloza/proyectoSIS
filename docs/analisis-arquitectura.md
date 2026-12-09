@@ -3,7 +3,7 @@
 **Proyecto:** Sistema de estimación de riesgo de depresión en estudiantes
 **Materia:** TALLERSISIA · Semestre 2-2026
 **Estado:** Propuesta pendiente de aprobación
-**Periodo del cronograma:** 16 al 23 de noviembre de 2026
+**Periodo del cronograma:** planificado del 16 al 23 de noviembre de 2026; avance real del 23 de noviembre al 9 de diciembre de 2026 (sección 11.1)
 
 > Aviso ético. El sistema estima un *riesgo estadístico* a partir de hábitos y contexto académico. **No es un diagnóstico clínico.** Toda respuesta de la API y de la UI dirigida al usuario incluye ese aviso y una invitación a buscar apoyo profesional.
 
@@ -471,4 +471,39 @@ gantt
 | 22/11 | Monitoreo y mantenimiento | Re-entrenamiento E2E, rollback y seguridad | PR 5 |
 | 23/11 | Cierre | Documentación, video, PR a `main` y entrega | PR 6 + PR final |
 
-> Nota: este cronograma es la **planificación** que pide la materia. El avance real se registra en el documento final con las fechas efectivas de cada PR.
+> Nota: este cronograma es la **planificación** que pide la materia. El avance real, con las
+> fechas efectivas, está en la sección 11.1.
+
+### 11.1 Avance real (fechas efectivas, hasta el 9 de diciembre de 2026)
+
+El trabajo tuvo dos iteraciones de CRISP-ML(Q). La **primera** (23 al 25 de noviembre) construyó
+el sistema completo. La **segunda** (5 al 9 de diciembre) aplicó las correcciones del profesor:
+base de datos vacía al inicio, todos los registros en la base (sin archivos), carga de CSV
+revisada fila por fila y resultado real en cada predicción.
+
+```mermaid
+gantt
+    title Avance real — dos iteraciones de CRISP-ML(Q)
+    dateFormat YYYY-MM-DD
+    axisFormat %d/%m
+    section Iteración 1: sistema completo
+    Análisis, arquitectura y fundamentos (PR 1)      :done, r1, 2026-11-23, 1d
+    Modelo v1, API, worker e interfaz (PR 2 a 4)     :done, r2, 2026-11-23, 1d
+    Pruebas E2E, seguridad y documentación (PR 5 y 6):done, r3, 2026-11-24, 1d
+    Claridad del código, diagrama DBML y health (PR 7 a 10):done, r4, 2026-11-25, 1d
+    section Iteración 2: correcciones del profesor
+    Análisis de las correcciones                     :done, s1, 2026-12-05, 1d
+    Diseño de la nueva base de datos y pruebas manuales :done, s2, 2026-12-07, 1d
+    Decisiones e implementación de la carga fila por fila :done, s3, 2026-12-08, 1d
+    PR 11 y 12, revisión de Qodo y verificación       :done, s4, 2026-12-09, 1d
+```
+
+| Fecha | Fase CRISP-ML(Q) | Actividad | Resultado |
+|---|---|---|---|
+| 23/11 | Entendimiento del negocio y de los datos → Despliegue | Análisis y arquitectura; fundamentos del repo; modelo v1; API, worker e interfaz | PR 1 a PR 4 |
+| 24/11 | Monitoreo y mantenimiento | Pruebas end-to-end, revisión de seguridad, documentación | PR 5 y PR 6, `dev` → `main` |
+| 25/11 | Aseguramiento de calidad | Nombres claros en el código, diagrama de la base en DBML, la interfaz consulta `/health` | PR 7 a PR 10 |
+| 05/12 (sáb) | Entendimiento del negocio (iteración 2) | Análisis de las correcciones del profesor: qué cambia en la base, la carga y el entrenamiento | Lista de cambios |
+| 07/12 (lun) | Ingeniería de datos | Diseño de la nueva base de datos (cargas, filas de entrenamiento, modelo y resultado real en PostgreSQL); pruebas manuales del sistema | Diseño de tablas y problemas anotados |
+| 08/12 (mar) | Ingeniería de datos y del modelo | Decisiones: modelo guardado en la base, el primer modelo se activa a mano, el resultado real se suma al entrenamiento. Migración, carga fila por fila y entrenamiento desde la base | Implementación |
+| 09/12 (mié) | Evaluación, despliegue y monitoreo | Pantallas de Datos, Entrenamiento e Historial; `LEVANTAR.md`; revisión de PR con Qodo y sus correcciones; 131 pruebas del backend; verificación del ejemplo del profesor (5000 + 200 → **5120 filas**: 120 nuevas, 30 duplicadas, 50 inválidas) | PR 11 y PR 12 |
