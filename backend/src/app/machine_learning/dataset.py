@@ -10,7 +10,9 @@
 Las columnas excluidas (pensamientos suicidas, ciudad, etc.) se ignoran y nunca se guardan.
 """
 
+import csv
 import hashlib
+import io
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,6 +34,7 @@ from app.machine_learning.schema import (
 ROW_COLUMNS = (*FEATURE_COLUMNS, TARGET)
 CANONICAL_TO_RAW = {canonical: raw for raw, canonical in RAW_TO_CANONICAL.items()}
 CANONICAL_TO_RAW["education_level"] = CANONICAL_TO_RAW["degree"]
+RECORD_LINES = "record_lines"  # clave en DataFrame.attrs con la línea física de cada fila
 
 
 class DatasetValidationError(ValueError):
@@ -44,7 +47,7 @@ class DatasetValidationError(ValueError):
 
 @dataclass(frozen=True)
 class InvalidRow:
-    line: int  # Línea del archivo, contando la cabecera como línea 1.
+    line: int  # Línea física del archivo donde empieza la fila (la cabecera es la línea 1).
     reasons: list[str]
 
 
@@ -69,10 +72,32 @@ class PreparedDataset:
 
 
 def read_csv(source: Path | BinaryIO) -> pd.DataFrame:
+    content = source.read_bytes() if isinstance(source, Path) else source.read()
     try:
-        return pd.read_csv(source)
+        raw = pd.read_csv(io.BytesIO(content))
+        lines = record_start_lines(content.decode("utf-8-sig"))
     except (pd.errors.ParserError, UnicodeDecodeError, pd.errors.EmptyDataError) as error:
         raise DatasetValidationError([f"el archivo no es un CSV legible ({error})"]) from None
+    # Línea física donde empieza cada fila, para que los errores apunten a la línea real del
+    # archivo aunque haya líneas en blanco o celdas entre comillas con saltos de línea.
+    if lines is not None and len(lines) == len(raw):
+        raw.attrs[RECORD_LINES] = lines
+    return raw
+
+
+def record_start_lines(text: str) -> list[int] | None:
+    """Línea (contando desde 1) en la que empieza cada fila de datos; None si no se puede leer."""
+    reader = csv.reader(io.StringIO(text, newline=""))
+    starts: list[int] = []
+    previous_end = 0
+    try:
+        for record in reader:
+            start, previous_end = previous_end + 1, reader.line_num
+            if record:  # pandas también salta las líneas en blanco
+                starts.append(start)
+    except csv.Error:
+        return None
+    return starts[1:]  # la primera es la cabecera
 
 
 def check_rows(raw: pd.DataFrame) -> CheckedRows:
@@ -110,8 +135,10 @@ def check_rows(raw: pd.DataFrame) -> CheckedRows:
     is_invalid = data.index.isin(list(reasons))
     valid = data.loc[~is_invalid, list(ROW_COLUMNS)].reset_index(drop=True)
     valid[TARGET] = valid[TARGET].astype(int)
+    # Sin el dato de read_csv (p. ej. un DataFrame armado en memoria) se asume una línea por fila.
+    lines = raw.attrs.get(RECORD_LINES) or [position + 2 for position in range(len(raw))]
     invalid = [
-        InvalidRow(line=int(position) + 2, reasons=reasons[index])
+        InvalidRow(line=lines[position], reasons=reasons[index])
         for position, index in enumerate(data.index)
         if index in reasons
     ]
@@ -132,7 +159,8 @@ def row_hash(row: Mapping[Any, Any]) -> str:
         elif column == TARGET:
             parts.append(str(int(value)))
         elif isinstance(value, int | float):
-            parts.append(repr(float(value)))
+            # "+ 0.0" convierte -0.0 en 0.0: los dos ceros son el mismo dato.
+            parts.append(repr(float(value) + 0.0))
         else:
             parts.append(str(value))
     return hashlib.sha256("|".join(parts).encode()).hexdigest()

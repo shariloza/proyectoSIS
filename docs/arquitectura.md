@@ -76,8 +76,8 @@ sequenceDiagram
     participant W as Worker
     participant P as Proceso hijo
     Admin->>API: POST /datasets (CSV)
-    API->>API: tamaño, tipo, columnas, tipos y dominios
-    API->>DB: datasets (sha256)
+    API->>API: tamaño, tipo y columnas; luego cada fila (rango, categoría, 0/1)
+    API->>DB: dataset_uploads (conteos) + training_rows nuevas (ON CONFLICT row_hash)
     Admin->>API: POST /training-jobs
     API->>DB: training_jobs PENDING (409 si ya hay uno en curso)
     W->>DB: SELECT … FOR UPDATE SKIP LOCKED → RUNNING
@@ -85,9 +85,10 @@ sequenceDiagram
     loop cada 5 s
         W->>DB: heartbeat
     end
-    P-->>W: artefacto + metadata.json
+    W->>DB: lee training_rows + predicciones con resultado real
+    P-->>W: modelo serializado (bytes) + metadata
     W->>DB: model_versions APPROVED/REJECTED + job SUCCEEDED
-    Note over W,DB: si falla o vence: FAILED/TIMED_OUT,<br/>se borra el artefacto parcial y el activo no cambia
+    Note over W,DB: si falla o vence: FAILED/TIMED_OUT,<br/>no se registra ningún modelo y el activo no cambia
     Admin->>API: POST /models/{id}/activate
     API->>DB: transacción: activo→RETIRED, candidato→ACTIVE, evento
 ```

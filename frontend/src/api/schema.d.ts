@@ -38,7 +38,7 @@ export interface paths {
         get?: never;
         /**
          * Registrar el resultado real de una predicción
-         * @description Guarda el resultado real (0/1) junto al resultado de la IA. Quien hizo la predicción puede registrarlo **una vez** sin cuenta; un administrador puede registrarlo o corregirlo siempre. Las predicciones con resultado real se suman a los datos de entrenamiento.
+         * @description Guarda el resultado real (0/1) junto al resultado de la IA. Quien hizo la predicción puede registrarlo **una vez** sin cuenta; un administrador puede registrarlo o corregirlo siempre. Las predicciones con resultado real se suman a los datos de entrenamiento. Sin cuenta, comparte el límite de 30 solicitudes/min por IP de las predicciones. La respuesta no incluye los datos del perfil.
          */
         put: operations["record_actual_result_api_v1_predictions__prediction_id__actual_result_put"];
         post?: never;
@@ -284,6 +284,29 @@ export interface components {
              * @enum {integer}
              */
             actual_class: 0 | 1;
+        };
+        /**
+         * ActualResultOut
+         * @description Confirmación mínima: no devuelve el perfil enviado (son datos sensibles).
+         */
+        ActualResultOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Prediction
+             * @description Resultado de la IA
+             */
+            prediction: number;
+            /**
+             * Actual Class
+             * @description Resultado real registrado
+             */
+            actual_class: number | null;
+            /** Actual Recorded At */
+            actual_recorded_at: string | null;
         };
         /** Body_upload_api_v1_datasets_post */
         Body_upload_api_v1_datasets_post: {
@@ -882,7 +905,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PredictionHistoryItem"];
+                    "application/json": components["schemas"]["ActualResultOut"];
                 };
             };
             /** @description No autenticado o token inválido */
@@ -923,6 +946,15 @@ export interface operations {
             };
             /** @description Datos de entrada inválidos */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Demasiadas solicitudes */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

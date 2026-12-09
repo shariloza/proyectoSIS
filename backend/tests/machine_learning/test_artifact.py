@@ -1,3 +1,7 @@
+import importlib.util
+import json
+from pathlib import Path
+
 import pytest
 
 from app.machine_learning.artifact import (
@@ -8,8 +12,10 @@ from app.machine_learning.artifact import (
     sha256_of,
 )
 from app.machine_learning.dataset import PreparedDataset
-from app.machine_learning.train import TrainedModel, train_model
+from app.machine_learning.train import TrainedModel, train_model, write_metadata
 from app.machine_learning.training import Candidate, train
+
+SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 
 
 @pytest.fixture
@@ -85,3 +91,20 @@ def test_incompatible_library_version_is_rejected(trained: TrainedModel) -> None
 
     with pytest.raises(ArtifactError, match=r"incompatible.*scikit-learn"):
         load_model(trained.serialized_model, trained.metadata["model_sha256"], dependencies)
+
+
+def test_exported_metadata_feeds_the_chart_script(trained: TrainedModel, tmp_path: Path) -> None:
+    path = tmp_path / "metadata.json"
+    write_metadata(trained.metadata, path)
+
+    exported = json.loads(path.read_text(encoding="utf-8"))
+    assert exported["version"] == "v-test"
+    assert "roc_curve" in exported["metrics"]["test"]
+
+    spec = importlib.util.spec_from_file_location("figures", SCRIPTS / "figures.py")
+    assert spec is not None and spec.loader is not None
+    figures = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(figures)
+    for chart in (figures.model_comparison, figures.confusion, figures.roc, figures.class_metrics):
+        chart(exported, tmp_path)
+    assert len(list(tmp_path.glob("*.png"))) == 4

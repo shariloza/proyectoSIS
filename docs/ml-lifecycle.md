@@ -14,7 +14,10 @@ rechaza si no se puede leer o le faltan columnas. El tratamiento de cada hallazg
 [datasets.md](datasets.md).
 
 Un entrenamiento usa **todos los datos de la base**: las filas cargadas por CSV y las
-predicciones con resultado real ingresado por una persona.
+predicciones con resultado real ingresado por una persona. Son dos revisiones distintas: la
+**carga** acepta o descarta cada fila; el **entrenamiento** exige además, sobre el total
+deduplicado, al menos 500 filas (409 al encolar si no hay) y las dos clases (FAILED en el worker).
+El CSV no se guarda como archivo: solo sus filas, en PostgreSQL.
 
 ## 2. Entrenamiento (`machine_learning/training.py`)
 
@@ -22,7 +25,7 @@ predicciones con resultado real ingresado por una persona.
   validación 4 179 · test 4 179).
 - `Pipeline(ColumnTransformer → clasificador)`: imputación por mediana y escalado (numéricas),
   codificación ordinal (sueño y alimentación), one-hot (género, antecedentes y nivel educativo).
-  El preprocesamiento viaja dentro del artefacto: entrenamiento e inferencia usan el mismo código.
+  El preprocesamiento viaja dentro del modelo serializado: entrenamiento e inferencia usan el mismo código.
 - `GridSearchCV` con validación cruzada estratificada de 5 pliegues sobre **train**, optimizando
   ROC-AUC.
 - Candidatos: `DummyClassifier` (base), `LogisticRegression`, `RandomForestClassifier` y
@@ -87,7 +90,7 @@ cada 5 s.
 | Resultado | Estado del trabajo | Efecto |
 |---|---|---|
 | Entrenó y registró | `SUCCEEDED` | Nueva versión `APPROVED` o `REJECTED` |
-| Excepción (por ejemplo, dataset corrupto) | `FAILED` + mensaje | Se borra el artefacto parcial; el activo no cambia |
+| Excepción (por ejemplo, dataset corrupto) | `FAILED` + mensaje | No se registra ningún modelo; el activo no cambia |
 | Superó el timeout | `TIMED_OUT` | Se termina el proceso hijo; el activo no cambia |
 | El worker murió a mitad de trabajo | `TIMED_OUT` (trabajo huérfano) | Se detecta por heartbeat vencido al reiniciar |
 

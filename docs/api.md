@@ -13,7 +13,7 @@ La interfaz web consume **los 17 endpoints**; la última columna indica en qué 
 | Método | Ruta | Acceso | Respuesta | Pantalla de la interfaz |
 |---|---|---|---|---|
 | POST | `/predictions` | Público (30/min por IP) | 201 predicción + aviso | Evaluación (enviar formulario) |
-| PUT | `/predictions/{id}/actual-result` `{actual_class}` | Público una vez · Admin siempre | Predicción con resultado real | Evaluación ("¿Conoces el resultado real?") · Historial (columna Resultado real) |
+| PUT | `/predictions/{id}/actual-result` `{actual_class}` | Público una vez (30/min por IP) · Admin siempre | Confirmación mínima, sin el perfil | Evaluación ("¿Conoces el resultado real?") · Historial (columna Resultado real) |
 | GET | `/predictions?page&size&model_version_id` | Admin | Página del historial (IA y real) | Historial |
 | GET | `/models/active` | Público | Versión activa con métricas y criterios | Métricas del modelo · Entrenamiento |
 | GET | `/models` | Admin | Versiones registradas | Métricas del modelo · Entrenamiento |
@@ -66,7 +66,14 @@ Content-Type: application/json
 
 Quien hizo la predicción puede registrarlo una sola vez sin cuenta; un segundo intento sin
 token responde 409. Con token de administrador se puede registrar o corregir siempre. Las
-predicciones con resultado real se suman a los datos del siguiente entrenamiento.
+predicciones con resultado real se suman a los datos del siguiente entrenamiento. Sin cuenta,
+comparte el límite de 30 solicitudes por minuto e IP de las predicciones (429 si se supera).
+
+La respuesta es solo una confirmación; no devuelve los datos del perfil:
+
+```json
+{ "id": "05c36489-…", "prediction": 1, "actual_class": 1, "actual_recorded_at": "2026-12-09T15:10:00Z" }
+```
 
 ## Ejemplo: predicción
 

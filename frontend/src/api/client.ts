@@ -11,6 +11,7 @@ export type PredictionPage = Schemas["PredictionPage"];
 export type ModelDetail = Schemas["ModelDetail"];
 export type ModelSummary = Schemas["ModelSummary"];
 export type PredictionHistoryItem = Schemas["PredictionHistoryItem"];
+export type ActualResult = Schemas["ActualResultOut"];
 export type DatasetUpload = Schemas["DatasetUploadOut"];
 export type TrainingDataSummary = Schemas["TrainingDataSummaryOut"];
 export type TrainingJob = Schemas["TrainingJobOut"];
@@ -114,7 +115,7 @@ export const api = {
 
   predict: (profile: StudentProfile) => request<Prediction>("POST", "/predictions", { json: profile }),
   recordActualResult: (predictionId: string, actualClass: 0 | 1) =>
-    request<PredictionHistoryItem>("PUT", `/predictions/${predictionId}/actual-result`, {
+    request<ActualResult>("PUT", `/predictions/${predictionId}/actual-result`, {
       json: { actual_class: actualClass },
     }),
   history: (page: number, size: number, modelVersionId?: string) =>

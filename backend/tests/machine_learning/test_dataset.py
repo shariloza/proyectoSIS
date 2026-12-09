@@ -1,3 +1,5 @@
+import io
+
 import pandas as pd
 import pytest
 
@@ -5,11 +7,13 @@ from app.machine_learning.dataset import (
     DatasetValidationError,
     check_rows,
     prepare,
+    read_csv,
     row_hash,
 )
 from app.machine_learning.schema import FEATURE_COLUMNS, TARGET
 
 SUICIDAL = "Have you ever had suicidal thoughts ?"
+NEWLINE = chr(10)
 
 
 def reasons_of(raw: pd.DataFrame, position: int) -> list[str]:
@@ -108,6 +112,31 @@ def test_row_hash_identifies_equal_rows(raw: pd.DataFrame) -> None:
     assert row_hash(first) == row_hash(first.copy())
     assert row_hash(first) != row_hash(first | {TARGET: 1 - first[TARGET]})
     assert row_hash(first | {"age": 21}) == row_hash(first | {"age": 21.0})
+
+
+@pytest.mark.parametrize("negative_zero", ["-0", "-0.0", "-0.00"])
+def test_signed_zero_is_the_same_value_as_zero(raw: pd.DataFrame, negative_zero: str) -> None:
+    def hash_of_first_row(hours: str) -> str:
+        source = raw.head(1).astype({"Work/Study Hours": object})
+        source.loc[0, "Work/Study Hours"] = hours
+        content = source.to_csv(index=False).encode()
+        return row_hash(check_rows(read_csv(io.BytesIO(content))).valid.iloc[0].to_dict())
+
+    assert hash_of_first_row(negative_zero) == hash_of_first_row("0")
+
+
+def test_invalid_rows_report_the_physical_line_of_the_file(raw: pd.DataFrame) -> None:
+    sample = raw.head(3).astype({"Sleep Duration": object, "City": object})
+    sample.loc[0, "City"] = "Ciudad con" + NEWLINE + "salto de línea"  # celda de 2 líneas
+    sample.loc[2, "Sleep Duration"] = "Others"
+    lines = sample.to_csv(index=False, lineterminator=NEWLINE).split(NEWLINE)[:-1]
+    # cabecera (1), fila con celda de 2 líneas (2-3), fila (4), línea en blanco (5), fila (6)
+    content = NEWLINE.join([*lines[:4], "", *lines[4:]]) + NEWLINE
+
+    invalid = check_rows(read_csv(io.BytesIO(content.encode()))).invalid
+
+    flagged = [row.line for row in invalid if "Sleep Duration: valor no permitido" in row.reasons]
+    assert flagged == [6]
 
 
 def test_prepare_drops_invalid_and_repeated_rows(raw: pd.DataFrame) -> None:

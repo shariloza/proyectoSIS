@@ -10,6 +10,10 @@ Pasos (CRISP-ML(Q)):
 
 Uso por línea de comandos, para experimentar (no guarda nada en la base):
     python -m app.machine_learning.train --dataset ../data/raw/student_depression_dataset.csv
+
+Para generar las gráficas del documento, guardar además la metadata completa:
+    python -m app.machine_learning.train --dataset ../data/raw/student_depression_dataset.csv \
+        --version v1 --metadata-output ../docs/figuras/metadata.json
 """
 
 import argparse
@@ -63,9 +67,21 @@ def train_model(
     return TrainedModel(metadata=metadata, serialized_model=serialized_model)
 
 
+def write_metadata(metadata: dict[str, Any], path: Path) -> None:
+    """Guarda la metadata completa (versión, métricas de test y curva ROC incluidas)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(metadata, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", type=Path, required=True)
+    parser.add_argument("--version", default="experimento", help="Nombre de la versión")
+    parser.add_argument(
+        "--metadata-output",
+        type=Path,
+        help="Guarda la metadata completa en JSON (la usa scripts/figures.py)",
+    )
     arguments = parser.parse_args()
 
     # Paso 1: datos desde un CSV.
@@ -73,12 +89,14 @@ def main() -> None:
     trained = train_model(
         prepared.features,
         prepared.target,
-        version_name="experimento",
+        version_name=arguments.version,
         data_summary=prepared.report,
         active_roc_auc=None,
     )
 
     metadata = trained.metadata
+    if arguments.metadata_output is not None:
+        write_metadata(metadata, arguments.metadata_output)
     summary = {key: metadata[key] for key in ("status", "algorithm", "hyperparameters", "data")} | {
         "comparison": metadata["comparison"],
         "test": {

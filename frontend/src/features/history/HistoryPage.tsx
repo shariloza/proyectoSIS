@@ -40,6 +40,12 @@ export function HistoryPage() {
           con resultado real se suman a los datos de entrenamiento. Información sensible: acceso solo para
           administración.
         </p>
+        <div className="disclaimer" role="note">
+          <strong>Importante: </strong>
+          Cada resultado de la IA es una estimación estadística con fines académicos y NO es un diagnóstico.
+          Si un estudiante siente malestar emocional, debe buscar apoyo de un profesional de la salud mental o
+          de los servicios de bienestar de su universidad.
+        </div>
       </header>
       <section className="card">
         {history.isPending && <Loading />}

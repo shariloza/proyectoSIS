@@ -111,5 +111,11 @@ def limit_predictions(request: Request, state: State) -> None:
     state.prediction_limiter.check(_client_key(request))
 
 
+def limit_anonymous(request: Request, state: State, admin: MaybeAdmin) -> None:
+    """Mismo límite que las predicciones, solo para quien escribe sin cuenta."""
+    if admin is None:
+        state.prediction_limiter.check(_client_key(request))
+
+
 def limit_logins(request: Request, state: State) -> None:
     state.login_limiter.check(_client_key(request))

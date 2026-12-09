@@ -78,11 +78,13 @@ TrainingData = Annotated[TrainingDataService, Depends(training_data_service)]
     response_model=DatasetUploadOut,
     responses=documented_errors(401, 403, 413, 415, 422),
 )
-async def upload(
+def upload(
     admin: Admin, service: Service, file: Annotated[UploadFile, File(description="Archivo .csv")]
 ) -> DatasetUploadOut:
+    # Función normal (no async): FastAPI la corre en un hilo aparte, así la revisión y el guardado
+    # de miles de filas no bloquean al resto de la API (predicciones, health) mientras dura.
     # Se lee como máximo el límite + 1 byte: basta para detectar el exceso sin cargarlo entero.
-    content = await file.read(service.max_bytes + 1)
+    content = file.file.read(service.max_bytes + 1)
     record = service.upload(file.filename or "", file.content_type, content, admin.id)
     return DatasetUploadOut.of(record)
 

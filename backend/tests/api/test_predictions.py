@@ -3,6 +3,8 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
+from app.api.dependencies import AppState
+from app.shared.rate_limit import RateLimiter
 from tests.api.conftest import VALID_PROFILE
 
 pytestmark = pytest.mark.integration
@@ -148,3 +150,32 @@ def test_history_rejects_invalid_page_size(
     response = client.get(URL, params={"size": 1000}, headers=admin_headers)
 
     assert response.status_code == 422
+
+
+def test_actual_result_response_does_not_return_the_profile(client: TestClient) -> None:
+    prediction_id = client.post(URL, json=VALID_PROFILE).json()["id"]
+
+    response = client.put(f"{URL}/{prediction_id}/actual-result", json={"actual_class": 1})
+
+    assert response.status_code == 200
+    assert set(response.json()) == {"id", "prediction", "actual_class", "actual_recorded_at"}
+
+
+def test_anonymous_actual_results_are_rate_limited_but_admins_are_not(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    state: AppState,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ids = [client.post(URL, json=VALID_PROFILE).json()["id"] for _ in range(3)]
+    monkeypatch.setattr(state, "prediction_limiter", RateLimiter(max_requests=1, window_seconds=60))
+
+    first = client.put(f"{URL}/{ids[0]}/actual-result", json={"actual_class": 0})
+    second = client.put(f"{URL}/{ids[1]}/actual-result", json={"actual_class": 0})
+    as_admin = client.put(
+        f"{URL}/{ids[2]}/actual-result", json={"actual_class": 0}, headers=admin_headers
+    )
+
+    assert first.status_code == 200
+    assert second.status_code == 429
+    assert as_admin.status_code == 200

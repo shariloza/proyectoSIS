@@ -1,8 +1,11 @@
 """EDA reproducible y gráficas del modelo para el documento final.
 
-Uso (desde backend/):
+Uso (desde backend/). Primero se exporta la metadata completa del modelo:
+    uv run python -m app.machine_learning.train \
+        --dataset ../data/raw/student_depression_dataset.csv \
+        --version v1 --metadata-output ../docs/figuras/metadata.json
     uv run python scripts/figures.py --dataset ../data/raw/student_depression_dataset.csv \
-        --metadata ../artifacts/models/v1/metadata.json --output ../docs/figuras
+        --metadata ../docs/figuras/metadata.json --output ../docs/figuras
 """
 
 import argparse

@@ -171,7 +171,7 @@
           "Predicciones"
         ],
         "summary": "Registrar el resultado real de una predicción",
-        "description": "Guarda el resultado real (0/1) junto al resultado de la IA. Quien hizo la predicción puede registrarlo **una vez** sin cuenta; un administrador puede registrarlo o corregirlo siempre. Las predicciones con resultado real se suman a los datos de entrenamiento.",
+        "description": "Guarda el resultado real (0/1) junto al resultado de la IA. Quien hizo la predicción puede registrarlo **una vez** sin cuenta; un administrador puede registrarlo o corregirlo siempre. Las predicciones con resultado real se suman a los datos de entrenamiento. Sin cuenta, comparte el límite de 30 solicitudes/min por IP de las predicciones. La respuesta no incluye los datos del perfil.",
         "operationId": "record_actual_result_api_v1_predictions__prediction_id__actual_result_put",
         "security": [
           {
@@ -206,7 +206,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PredictionHistoryItem"
+                  "$ref": "#/components/schemas/ActualResultOut"
                 }
               }
             }
@@ -253,6 +253,16 @@
           },
           "422": {
             "description": "Datos de entrada inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Demasiadas solicitudes",
             "content": {
               "application/json": {
                 "schema": {
@@ -1069,6 +1079,53 @@
           "actual_class"
         ],
         "title": "ActualResultIn"
+      },
+      "ActualResultOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "prediction": {
+            "type": "integer",
+            "title": "Prediction",
+            "description": "Resultado de la IA"
+          },
+          "actual_class": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Class",
+            "description": "Resultado real registrado"
+          },
+          "actual_recorded_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Recorded At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "prediction",
+          "actual_class",
+          "actual_recorded_at"
+        ],
+        "title": "ActualResultOut",
+        "description": "Confirmación mínima: no devuelve el perfil enviado (son datos sensibles)."
       },
       "Body_upload_api_v1_datasets_post": {
         "properties": {

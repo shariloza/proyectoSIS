@@ -5,7 +5,13 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, Query, status
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, WithJsonSchema
 
-from app.api.dependencies import Admin, MaybeAdmin, limit_predictions, prediction_service
+from app.api.dependencies import (
+    Admin,
+    MaybeAdmin,
+    limit_anonymous,
+    limit_predictions,
+    prediction_service,
+)
 from app.api.errors import documented_errors
 from app.machine_learning.schema import CATEGORICAL_FEATURES, NUMERIC_FEATURES
 from app.modules.prediction.application.service import PredictionService
@@ -100,6 +106,15 @@ class ActualResultIn(BaseModel):
     actual_class: Literal[0, 1] = Field(
         description="Resultado real: 1 = tiene depresión, 0 = no tiene"
     )
+
+
+class ActualResultOut(BaseModel):
+    """Confirmación mínima: no devuelve el perfil enviado (son datos sensibles)."""
+
+    id: uuid.UUID
+    prediction: int = Field(description="Resultado de la IA")
+    actual_class: int | None = Field(description="Resultado real registrado")
+    actual_recorded_at: datetime | None
 
 
 class PredictionHistoryItem(BaseModel):
@@ -197,15 +212,22 @@ def history(
         "Guarda el resultado real (0/1) junto al resultado de la IA. Quien hizo la predicción "
         "puede registrarlo **una vez** sin cuenta; un administrador puede registrarlo o "
         "corregirlo siempre. Las predicciones con resultado real se suman a los datos de "
-        "entrenamiento."
+        "entrenamiento. Sin cuenta, comparte el límite de 30 solicitudes/min por IP de las "
+        "predicciones. La respuesta no incluye los datos del perfil."
     ),
-    response_model=PredictionHistoryItem,
-    responses=documented_errors(401, 403, 404, 409, 422),
+    response_model=ActualResultOut,
+    responses=documented_errors(401, 403, 404, 409, 422, 429),
+    dependencies=[Depends(limit_anonymous)],
 )
 def record_actual_result(
     prediction_id: uuid.UUID, body: ActualResultIn, admin: MaybeAdmin, service: Service
-) -> PredictionHistoryItem:
-    record, version = service.record_actual_result(
+) -> ActualResultOut:
+    record, _ = service.record_actual_result(
         prediction_id, body.actual_class, admin.id if admin else None
     )
-    return PredictionHistoryItem.of(record, version)
+    return ActualResultOut(
+        id=record.id,
+        prediction=record.predicted_class,
+        actual_class=record.actual_class,
+        actual_recorded_at=record.actual_recorded_at,
+    )
