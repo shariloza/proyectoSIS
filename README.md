@@ -103,7 +103,7 @@ docs/                      # análisis, base de ingeniería, OpenAPI y figuras
 
 ## Flujo de trabajo
 
-`feature/*` → PR → `dev` → PR final → `main`. Cada PR pasa por CI y por la revisión de IA (GitHub Copilot).
+`feature/*` → PR → `dev` → PR final → `main`. Cada PR pasa por CI y por la revisión de IA de [Qodo](https://www.qodo.ai/), configurada en [.pr_agent.toml](.pr_agent.toml). Para levantar el sistema paso a paso, ver [LEVANTAR.md](LEVANTAR.md).
 
 ## Documentación
 
