@@ -16,14 +16,27 @@ Duración estimada: 25 minutos. El profesor pedirá:
    docker compose up -d --build --wait
    ```
 3. Abre **http://127.0.0.1:8080**. El pie de página debe decir "No hay un modelo activo".
-4. Abre **TablePlus** y crea una conexión nueva de tipo **PostgreSQL**:
+4. Abre **pgAdmin**. La primera vez, registra el servidor: clic derecho en **Servers** →
+   **Register** → **Server...**
 
-   | Campo | Valor |
-   |---|---|
-   | Host | `127.0.0.1` |
-   | Port | `5432` |
-   | User / Password | `POSTGRES_USER` / `POSTGRES_PASSWORD` del archivo `.env` |
-   | Database | `depression_risk` |
+   | Pestaña | Campo | Valor |
+   |---|---|---|
+   | General | Name | `Riesgo de depresión` (cualquier nombre) |
+   | Connection | Host name/address | `127.0.0.1` |
+   | Connection | Port | `5432` |
+   | Connection | Maintenance database | `depression_risk` |
+   | Connection | Username | `POSTGRES_USER` del archivo `.env` |
+   | Connection | Password | `POSTGRES_PASSWORD` del `.env` (marca **Save password**) |
+
+   Pulsa **Save**. Las tablas están en **Servers → Riesgo de depresión → Databases →
+   depression_risk → Schemas → public → Tables**.
+
+   - **Para las consultas:** clic derecho en `depression_risk` → **Query Tool**. Pega la consulta
+     y pulsa **F5** (o el botón ▶). Si tienes varias consultas, selecciona solo la que quieres
+     antes de pulsar F5.
+   - **Para mostrar una tabla completa:** clic derecho en la tabla → **View/Edit Data** →
+     **All Rows**.
+   - **Después de cada carga:** vuelve a ejecutar la consulta (F5). pgAdmin no refresca solo.
 
 5. Cierra programas pesados y los contenedores de otros proyectos. El entrenamiento necesita memoria.
 
@@ -41,7 +54,7 @@ tiene **27 857 filas**: todas las filas válidas del dataset, sin ninguna repeti
 
 ## 1. Mostrar que la base empieza vacía
 
-Ejecuta esto en TablePlus (botón **SQL**):
+En pgAdmin, abre el **Query Tool** y ejecuta (F5):
 
 ```sql
 SELECT
@@ -72,7 +85,7 @@ Entra en **Iniciar sesión** → **Datos** → elige `3-dataset-parte-A-60.csv` 
 >    datos misma impide duplicados."
 > 5. "El archivo CSV **no se guarda**. Solo quedan sus filas y el resumen de la carga."
 
-Muestra el mensaje y abre **"Ver por qué se rechazaron las filas inválidas"**. Luego, en TablePlus:
+Muestra el mensaje y abre **"Ver por qué se rechazaron las filas inválidas"**. Luego, en el Query Tool de pgAdmin (F5):
 
 ```sql
 SELECT original_filename, rows_received AS enviadas, rows_loaded AS cargadas,
