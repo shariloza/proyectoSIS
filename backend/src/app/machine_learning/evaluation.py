@@ -18,6 +18,7 @@ from sklearn.pipeline import Pipeline
 
 DECISION_THRESHOLD = 0.5
 ROC_CURVE_POINTS = 50
+WARM_UP_PREDICTIONS = 20
 
 
 @dataclass(frozen=True)
@@ -87,6 +88,10 @@ def latency_95th_percentile_milliseconds(
 ) -> float:
     """Tiempo de una predicción individual por debajo del cual queda el 95 % de los casos."""
     rows = features.sample(n=min(samples, len(features)), random_state=0)
+    # Calentamiento: las primeras predicciones son más lentas (cachés y carga perezosa) y no
+    # representan lo que tarda el servicio ya en marcha.
+    for index in range(min(WARM_UP_PREDICTIONS, len(rows))):
+        model.predict_proba(rows.iloc[[index]])
     timings = []
     for index in range(len(rows)):
         start = time.perf_counter()

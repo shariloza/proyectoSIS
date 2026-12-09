@@ -29,3 +29,6 @@ Thumbs.db
 # Playwright
 frontend/test-results/
 frontend/playwright-report/
+
+# CSV de la demostración (se generan con backend/scripts/demo_files.py)
+data/pruebas/
