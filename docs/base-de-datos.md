@@ -151,11 +151,9 @@ nunca se guardan; quedan listadas en `ignored_columns`.
 ## Datos de entrenamiento
 
 Un entrenamiento usa **todas** las filas de `training_rows` más las `predictions` con
-`actual_class` (resultado real) **y** `actual_recorded_by` (lo registró o confirmó un
-administrador). Si `actual_recorded_by` es nulo, el resultado lo reportó el estudiante: se guarda,
-pero no entrena. Si una predicción con resultado real coincide con una fila ya cargada, se cuenta
-una vez. `model_versions.data_summary` guarda cuántas filas salieron de cada fuente y la huella
-del conjunto (`data_fingerprint`).
+`actual_class` (resultado real). Si una predicción con resultado real coincide con una fila ya
+cargada, se cuenta una vez. `model_versions.data_summary` guarda cuántas filas salieron de cada
+fuente y la huella del conjunto (`data_fingerprint`).
 
 ## Restricciones e índices relevantes
 

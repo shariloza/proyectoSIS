@@ -38,7 +38,7 @@ export interface paths {
         get?: never;
         /**
          * Registrar el resultado real de una predicción
-         * @description Guarda el resultado real (0/1) junto al resultado de la IA. Quien hizo la predicción puede registrarlo **una vez** sin cuenta (límite de 30 solicitudes/min por IP); un administrador puede registrarlo, confirmarlo o corregirlo siempre. Solo los resultados registrados o confirmados por un administrador entran al entrenamiento. La respuesta no incluye los datos del perfil.
+         * @description Guarda el resultado real (0/1) junto al resultado de la IA. Quien hizo la predicción puede registrarlo **una vez** sin cuenta; un administrador puede registrarlo o corregirlo siempre. Las predicciones con resultado real se suman a los datos de entrenamiento. Sin cuenta, comparte el límite de 30 solicitudes/min por IP de las predicciones. La respuesta no incluye los datos del perfil.
          */
         put: operations["record_actual_result_api_v1_predictions__prediction_id__actual_result_put"];
         post?: never;
@@ -563,11 +563,6 @@ export interface components {
             actual_class: number | null;
             /** Actual Recorded At */
             actual_recorded_at: string | null;
-            /**
-             * Actual Confirmed
-             * @description True si lo registró o confirmó un administrador; solo esos entrenan
-             */
-            actual_confirmed: boolean;
             /** Probability */
             probability: number;
             risk_band: components["schemas"]["RiskBand"];
@@ -719,14 +714,9 @@ export interface components {
             uploaded_rows: number;
             /**
              * Labeled Predictions
-             * @description Predicciones con resultado real confirmado por un administrador (entrenan)
+             * @description Predicciones con resultado real
              */
             labeled_predictions: number;
-            /**
-             * Pending Confirmation
-             * @description Resultados reales reportados por estudiantes, aún sin confirmar (no entrenan)
-             */
-            pending_confirmation: number;
             /**
              * Available Rows
              * @description Total disponible para entrenar

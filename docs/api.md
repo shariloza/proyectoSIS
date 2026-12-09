@@ -65,10 +65,8 @@ Content-Type: application/json
 ```
 
 Quien hizo la predicción puede registrarlo una sola vez sin cuenta; un segundo intento sin
-token responde 409. Con token de administrador se puede registrar, confirmar o corregir
-siempre. Solo los resultados registrados o confirmados por un administrador
-(`actual_confirmed: true` en el historial) se suman al siguiente entrenamiento; lo reportado sin
-cuenta queda pendiente (`pending_confirmation` en `/datasets/summary`). Sin cuenta,
+token responde 409. Con token de administrador se puede registrar o corregir siempre. Las
+predicciones con resultado real se suman a los datos del siguiente entrenamiento. Sin cuenta,
 comparte el límite de 30 solicitudes por minuto e IP de las predicciones (429 si se supera).
 
 La respuesta es solo una confirmación; no devuelve los datos del perfil:

@@ -36,9 +36,9 @@ export function HistoryPage() {
         <h1>Historial de predicciones</h1>
         <p>
           Cada predicción guarda los datos enviados, el <strong>resultado de la IA</strong>, el{" "}
-          <strong>resultado real</strong> (lo ingresa una persona) y la versión del modelo. Lo que reporta el
-          estudiante queda <strong>sin confirmar</strong> y no entrena; al registrarlo o confirmarlo aquí, se
-          suma a los datos de entrenamiento. Información sensible: acceso solo para administración.
+          <strong>resultado real</strong> (lo ingresa una persona) y la versión del modelo. Las predicciones
+          con resultado real se suman a los datos de entrenamiento. Información sensible: acceso solo para
+          administración.
         </p>
         <div className="disclaimer" role="note">
           <strong>Importante: </strong>
@@ -126,9 +126,7 @@ function ActualResult({ item }: { item: PredictionHistoryItem }) {
     mutationFn: (actual: 0 | 1) => api.recordActualResult(item.id, actual),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["predictions"] }),
   });
-  const actual = item.actual_class === 0 || item.actual_class === 1 ? item.actual_class : null;
-  const matches = actual === null ? null : actual === item.prediction;
-  const pending = actual !== null && !item.actual_confirmed;
+  const matches = item.actual_class === null ? null : item.actual_class === item.prediction;
 
   return (
     <div className="stack" style={{ gap: "0.25rem" }}>
@@ -136,19 +134,6 @@ function ActualResult({ item }: { item: PredictionHistoryItem }) {
         <span className={`small check ${matches ? "check-ok" : "check-fail"}`}>
           {matches ? "✓ La IA acertó" : "✗ La IA falló"}
         </span>
-      )}
-      {pending && (
-        <div className="row" style={{ gap: "0.5rem", alignItems: "center" }}>
-          <span className="small muted">Reportado por el estudiante · sin confirmar (no entrena)</span>
-          <button
-            type="button"
-            className="button button-secondary"
-            disabled={save.isPending}
-            onClick={() => save.mutate(actual)}
-          >
-            Confirmar
-          </button>
-        </div>
       )}
       <div className="actual-buttons" role="group" aria-label="Resultado real">
         {([1, 0] as const).map((value) => (

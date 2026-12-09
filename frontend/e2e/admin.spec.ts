@@ -97,11 +97,7 @@ test.describe.serial("administración", () => {
       "true",
     );
     await expect(firstRow).toContainText(/La IA (acertó|falló)/);
-    // Lo que reporta el estudiante no entrena hasta que el administrador lo confirma.
-    await expect(firstRow).toContainText("sin confirmar");
     await capture(page, "04-historial");
-    await firstRow.getByRole("button", { name: "Confirmar" }).click();
-    await expect(firstRow).not.toContainText("sin confirmar");
 
     // El administrador puede corregir el resultado real.
     await firstRow.getByRole("button", { name: "Sin depresión" }).click();

@@ -118,8 +118,7 @@ function DataToUse({ summary, enoughRows }: { summary: TrainingDataSummary; enou
       <span>
         Se entrenará con <strong>{summary.available_rows.toLocaleString("es")} filas</strong>:{" "}
         {summary.uploaded_rows.toLocaleString("es")} de cargas CSV y{" "}
-        {summary.labeled_predictions.toLocaleString("es")} predicciones con resultado real confirmado por un
-        administrador.
+        {summary.labeled_predictions.toLocaleString("es")} predicciones con resultado real.
       </span>
       {summary.last_model_version ? (
         <span className="small">

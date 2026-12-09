@@ -14,10 +14,7 @@ rechaza si no se puede leer o le faltan columnas. El tratamiento de cada hallazg
 [datasets.md](datasets.md).
 
 Un entrenamiento usa **todos los datos de la base**: las filas cargadas por CSV y las
-predicciones con resultado real **registrado o confirmado por un administrador**. Lo que reporta
-el estudiante sin cuenta se guarda, pero queda "sin confirmar" y no entra al entrenamiento ni a
-la evaluación hasta que un administrador lo confirma en el Historial: así nadie puede meter
-resultados falsos en el modelo. Son dos revisiones distintas: la
+predicciones con resultado real ingresado por una persona. Son dos revisiones distintas: la
 **carga** acepta o descarta cada fila; el **entrenamiento** exige además, sobre el total
 deduplicado, al menos 500 filas (409 al encolar si no hay) y las dos clases (FAILED en el worker).
 El CSV no se guarda como archivo: solo sus filas, en PostgreSQL.

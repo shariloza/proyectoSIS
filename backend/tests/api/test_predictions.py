@@ -4,7 +4,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.dependencies import AppState
-from app.modules.datasets.application.training_data import TrainingDataService
 from app.shared.rate_limit import RateLimiter
 from tests.api.conftest import VALID_PROFILE
 
@@ -118,37 +117,16 @@ def test_without_account_the_actual_result_can_be_set_only_once(
     assert corrected.json()["actual_class"] == 1
 
 
-def test_only_admin_confirmed_results_count_as_training_data(
-    client: TestClient, admin_headers: dict[str, str], state: AppState
+def test_labeled_predictions_count_as_training_data(
+    client: TestClient, admin_headers: dict[str, str]
 ) -> None:
-    def summary() -> dict[str, int]:
-        response = client.get("/api/v1/datasets/summary", headers=admin_headers)
-        return response.json()  # type: ignore[no-any-return]
-
-    def training_rows() -> int:
-        with state.sessions() as session:
-            return len(TrainingDataService(session).load().features)
-
-    before, rows_before = summary(), training_rows()
+    before = client.get("/api/v1/datasets/summary", headers=admin_headers).json()
     prediction_id = client.post(URL, json=VALID_PROFILE).json()["id"]
 
-    # El estudiante lo reporta: se guarda, pero no entrena.
     client.put(f"{URL}/{prediction_id}/actual-result", json={"actual_class": 0})
-    reported = summary()
-    assert reported["labeled_predictions"] == before["labeled_predictions"]
-    assert reported["pending_confirmation"] == before["pending_confirmation"] + 1
-    assert training_rows() == rows_before
-    history = client.get(URL, params={"size": 100}, headers=admin_headers).json()
-    item = next(item for item in history["items"] if item["id"] == prediction_id)
-    assert item["actual_confirmed"] is False
 
-    # El administrador lo confirma: ahora sí entra al entrenamiento.
-    client.put(
-        f"{URL}/{prediction_id}/actual-result", json={"actual_class": 0}, headers=admin_headers
-    )
-    confirmed = summary()
-    assert confirmed["labeled_predictions"] == before["labeled_predictions"] + 1
-    assert confirmed["pending_confirmation"] == before["pending_confirmation"]
+    after = client.get("/api/v1/datasets/summary", headers=admin_headers).json()
+    assert after["labeled_predictions"] == before["labeled_predictions"] + 1
 
 
 @pytest.mark.parametrize("body", [{"actual_class": 2}, {"actual_class": "sí"}, {}])

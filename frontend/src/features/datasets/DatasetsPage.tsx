@@ -89,14 +89,8 @@ export function DatasetsPage() {
             <span className="stat-value">{summary.data.uploaded_rows.toLocaleString("es")}</span>
           </div>
           <div className="stat">
-            <span className="stat-label">Resultados reales confirmados</span>
+            <span className="stat-label">Predicciones con resultado real</span>
             <span className="stat-value">{summary.data.labeled_predictions.toLocaleString("es")}</span>
-            {summary.data.pending_confirmation > 0 && (
-              <span className="small muted">
-                + {summary.data.pending_confirmation.toLocaleString("es")} sin confirmar (no entrenan;
-                revísalos en el Historial)
-              </span>
-            )}
           </div>
           <div className="stat">
             <span className="stat-label">Total para entrenar</span>
